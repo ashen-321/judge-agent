@@ -28,7 +28,7 @@ Read `docs/GLOSSARY.md` if unfamiliar with "conformal prediction,"
 
 ```bash
 # 1. Clone + cd in
-cd /path/to/judge-agent/impl
+cd /path/to/judge-agent
 
 # 2. Create an isolated environment (uv recommended; pip works)
 uv venv --python 3.11
@@ -59,7 +59,7 @@ AWS Bedrock providers use `boto3`, which is already a core dependency.
 Copy the environment template and edit:
 
 ```bash
-cp .env.example .env
+cp env.sample .env
 ```
 
 Minimum viable settings for a local smoke test (no real provider calls):

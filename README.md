@@ -9,7 +9,7 @@ and a cost owner can cap runaway spend.
 
 ## Layout
 
-See `judge_agent_deplyoy_4.md` §REPO LAYOUT. Everything under `impl/`.
+See `judge_agent_deplyoy_4.md` §REPO LAYOUT. Everything under `/path/to/judge-agent/`.
 
 ## Install
 
@@ -21,7 +21,7 @@ uv pip install -e .[dev]
 ## Run a single verdict (dev)
 
 ```bash
-cp .env.example .env
+cp env.sample .env
 export JUDGE_CALIBRATION_ID=cal-bootstrap-v0
 python -m judge.orchestrator --profile standard_research --artifact examples/artifact.json
 ```

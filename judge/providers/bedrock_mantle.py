@@ -1,16 +1,14 @@
-"""Bedrock Mantle (AgentCore) provider: REST over httpx.
+"""Bedrock Mantle provider: REST over httpx.
 
-The AgentCore runtime hosts agent-instance endpoints. We invoke via REST
-rather than the MCP tool so this class works outside a Claude Code session.
+Calls the Bedrock Mantle chat-completions endpoint (OpenAI-compatible).
 
 Env:
-  BEDROCK_MANTLE_ENDPOINT  — base URL (e.g. https://.../agent-runtime/<arn>)
-  BEDROCK_MANTLE_API_KEY   — bearer token if required
-  AWS_REGION               — for SigV4 if we were doing full signing (not here)
+  BEDROCK_MANTLE_URL           — full endpoint URL
+                                 (e.g. https://bedrock-mantle.us-west-2.api.aws/v1/chat/completions)
+  AWS_BEARER_TOKEN_BEDROCK     — bearer token for authentication
 
-Request body follows the Converse-style interface to minimize per-provider
-logic. Mantle accepts a simplified JSON on its `/invocations` route; we use
-that and translate to our Completion shape.
+Request body follows OpenAI chat-completions format. Response is translated
+to our Completion shape.
 """
 from __future__ import annotations
 
@@ -35,7 +33,7 @@ logger = structlog.get_logger(__name__)
 
 
 class BedrockMantleProvider(LLMProvider):
-    """Mantle (AgentCore) REST provider."""
+    """Bedrock Mantle chat-completions REST provider."""
 
     def __init__(
         self,
@@ -51,8 +49,8 @@ class BedrockMantleProvider(LLMProvider):
     ) -> None:
         self.provider_id = provider_id
         self.model_id = model_id
-        self._endpoint = endpoint or os.environ.get("BEDROCK_MANTLE_ENDPOINT")
-        self._api_key = api_key or os.environ.get("BEDROCK_MANTLE_API_KEY")
+        self._endpoint = endpoint or os.environ.get("BEDROCK_MANTLE_URL")
+        self._api_key = api_key or os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
         self._capabilities = set(capabilities)
         self._cost_in = cost_per_1m_in
         self._cost_out = cost_per_1m_out
@@ -95,8 +93,8 @@ class BedrockMantleProvider(LLMProvider):
     ) -> Completion:
         if not self._endpoint:
             raise ProviderError(
-                "BEDROCK_MANTLE_ENDPOINT is not set. This provider requires a "
-                "Mantle AgentCore runtime URL to function."
+                "BEDROCK_MANTLE_URL is not set. This provider requires the "
+                "Bedrock Mantle endpoint URL to function."
             )
         try:
             import httpx  # noqa: PLC0415
@@ -107,26 +105,24 @@ class BedrockMantleProvider(LLMProvider):
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
-        body = {
-            "modelId": self.model_id,
+        body: dict[str, Any] = {
+            "model": self.model_id,
             "messages": [
-                {"role": m.role, "content": m.content, "name": m.name} for m in messages
+                {"role": m.role, "content": m.content} for m in messages
             ],
-            "inferenceConfig": {
-                "maxTokens": max_tokens,
-                "temperature": temperature,
-                "topP": top_p,
-            },
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "top_p": top_p,
         }
         if schema is not None:
-            body["responseSchema"] = schema
+            body["response_format"] = {"type": "json_schema", "json_schema": schema}
         if tool_registry:
             body["tools"] = tool_registry
 
         start = time.time()
         try:
             resp = httpx.post(
-                f"{self._endpoint.rstrip('/')}/invocations",
+                self._endpoint,
                 headers=headers,
                 content=json.dumps(body),
                 timeout=self._timeout,
@@ -147,11 +143,16 @@ class BedrockMantleProvider(LLMProvider):
         except Exception as e:  # noqa: BLE001
             raise ProviderError(f"mantle non-JSON response: {e}") from e
 
-        text = payload.get("output", {}).get("text", "") or payload.get("text", "")
-        tokens_in = int(payload.get("usage", {}).get("inputTokens", 0))
-        tokens_out = int(payload.get("usage", {}).get("outputTokens", 0))
-        stop_raw = payload.get("stopReason", "stop")
+        # Parse OpenAI chat-completions response format
+        choices = payload.get("choices", [])
+        msg = choices[0]["message"] if choices else {}
+        text = msg.get("content") or msg.get("reasoning") or ""
+        usage = payload.get("usage", {})
+        tokens_in = int(usage.get("prompt_tokens", 0))
+        tokens_out = int(usage.get("completion_tokens", 0))
+        stop_raw = choices[0].get("finish_reason", "stop") if choices else "stop"
         stop = _map_stop_reason(stop_raw)
+        tool_calls = msg.get("tool_calls", []) or []
         cost = (
             tokens_in * self._cost_in / 1_000_000
             + tokens_out * self._cost_out / 1_000_000
@@ -166,9 +167,9 @@ class BedrockMantleProvider(LLMProvider):
             provider_id=self.provider_id,
             latency_ms=latency_ms,
             request_hash="",
-            tool_calls=payload.get("toolCalls", []),
+            tool_calls=tool_calls,
             logprobs=None,
-            raw_response={"stopReason": stop_raw, "usage": payload.get("usage", {})},
+            raw_response={"finish_reason": stop_raw, "usage": usage},
         )
 
     def get_logprobs(self, messages: list[Message], candidate: str) -> float | None:
@@ -180,7 +181,7 @@ class BedrockMantleProvider(LLMProvider):
                 ok=False,
                 provider_id=self.provider_id,
                 model_id=self.model_id,
-                error="BEDROCK_MANTLE_ENDPOINT unset",
+                error="BEDROCK_MANTLE_URL unset",
             )
         return HealthStatus(
             ok=True,
@@ -195,6 +196,23 @@ def _map_stop_reason(raw: str) -> str:
         return "stop"
     if s == "max_tokens":
         return "length"
-    if s in ("tool_use", "tool_use_requested"):
+    if s in ("tool_use", "tool_use_requested", "tool_calls"):
         return "tool_use"
     return "stop"
+
+
+# ---------------------------------------------------------------------------
+# Registry loader
+# ---------------------------------------------------------------------------
+
+def build_from_registry_entry(entry: dict[str, Any]) -> BedrockMantleProvider:
+    """Construct a BedrockMantleProvider from a row of config/providers.yaml."""
+    caps_raw = entry.get("capabilities", [])
+    caps = tuple(c for c in caps_raw if c in {"json_mode", "tools", "logprobs", "long_context"})
+    return BedrockMantleProvider(
+        provider_id=entry["id"],
+        model_id=entry["model_id"],
+        capabilities=caps,  # type: ignore[arg-type]
+        cost_per_1m_in=float(entry.get("cost_per_1m_in", 0.0)),
+        cost_per_1m_out=float(entry.get("cost_per_1m_out", 0.0)),
+    )

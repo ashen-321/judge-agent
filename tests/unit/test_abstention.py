@@ -21,9 +21,7 @@ from judge.verdict.abstention import (
     AbstentionThresholds,
 )
 
-TEMPLATE_DIR = Path(
-    "/opt/dlami/nvme/codes/judge-agent/impl/config/abstention_templates"
-)
+TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "config" / "abstention_templates"
 
 
 @pytest.fixture

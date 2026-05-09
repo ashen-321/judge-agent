@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-05-09
 **Auditor:** QA agent (read-only)
-**Target build:** `/opt/dlami/nvme/codes/judge-agent/impl/`
+**Target build:** `/path/to/judge-agent/`
 **Authoritative specs:** `judge_agent_deplyoy_4.md` (v5 deploy), `judge_agent_design_4.md` (v0.4 design)
 
 ---
@@ -18,15 +18,15 @@
 ### Repo layout
 | # | Check | Status | Path | Reason |
 |---|---|---|---|---|
-| 1 | `pyproject.toml`, `.env.example`, `README.md` | PASS | `impl/{pyproject.toml,.env.example,README.md}` | All three present. |
-| 2 | `config/default.yaml`, `providers.yaml`, `disclosure.yaml` | PASS | `impl/config/` | All present. |
-| 3 | `config/profiles/*.yaml` (5 files) | PASS | `impl/config/profiles/` | quick_screen, standard_research, engineering, math_proof, safety_critical. |
-| 4 | `config/alerts/*.yaml` (5 files) | PASS | `impl/config/alerts/` | slo_latency, slo_error_rate, calibration_gates, cost_budgets, provider_drift. |
-| 5 | `config/abstention_templates/*.j2` (9 files for 9 reasons) | PASS | `impl/config/abstention_templates/` | 9 `.j2` templates present, one per `AbstentionReason` enum value. |
-| 6 | `config/calibration/` | PARTIAL | `impl/config/calibration/` | Dir exists but empty — expected, artifact is produced by `scripts/calibrate.py`; not a defect. |
+| 1 | `pyproject.toml`, `.env.example`, `README.md` | PASS | `{pyproject.toml,env.sample,README.md}` | All three present. |
+| 2 | `config/default.yaml`, `providers.yaml`, `disclosure.yaml` | PASS | `config/` | All present. |
+| 3 | `config/profiles/*.yaml` (5 files) | PASS | `config/profiles/` | quick_screen, standard_research, engineering, math_proof, safety_critical. |
+| 4 | `config/alerts/*.yaml` (5 files) | PASS | `config/alerts/` | slo_latency, slo_error_rate, calibration_gates, cost_budgets, provider_drift. |
+| 5 | `config/abstention_templates/*.j2` (9 files for 9 reasons) | PASS | `config/abstention_templates/` | 9 `.j2` templates present, one per `AbstentionReason` enum value. |
+| 6 | `config/calibration/` | PARTIAL | `config/calibration/` | Dir exists but empty — expected, artifact is produced by `scripts/calibrate.py`; not a defect. |
 | 7 | `docs/runbooks/` | PASS | 5 runbooks | calibration_regression, cost_overrun, error_rate_slo_breach, latency_slo_breach, provider_drift. |
-| 8 | `docs/{ACCEPTANCE,THREATS,DEPLOYMENT,DISCLOSURE,GLOSSARY}.md` | PASS | `impl/docs/` | All 5 present. |
-| 9 | `judge/{orchestrator,blackboard,ingestor,decomposer,debate,jury,explainer,emitter,memory}.py` | PASS | `impl/judge/` | All present. |
+| 8 | `docs/{ACCEPTANCE,THREATS,DEPLOYMENT,DISCLOSURE,GLOSSARY}.md` | PASS | `docs/` | All 5 present. |
+| 9 | `judge/{orchestrator,blackboard,ingestor,decomposer,debate,jury,explainer,emitter,memory}.py` | PASS | `judge/` | All present. |
 | 10 | `judge/verifiers/*.py` | PASS | 8 files | base, formal_smt, logical, math_cas, novelty, retrieval, sandbox, simulator. |
 | 11 | `judge/aggregator/*.py` | PASS | 5 files | aggregate, dawid_skene, ess_scaling, s_lambda, salience. |
 | 12 | `judge/verdict/*.py` | PASS | 4 files | abstention, conformal, disclosure, ordinal_head. |
@@ -37,8 +37,8 @@
 | 17 | `judge/observability/*.py` | PASS | audit_log, metrics, slo, tracing. |
 | 18 | `schemas/*` | PASS | claim, evidence, jury, provenance, solution, verdict. |
 | 19 | Test suites (unit, integration, canary, adversarial, replay, bench) | PASS | All six dirs present. |
-| 20 | Scripts (calibrate, canary_eval, shadow_compare, replay_verdict, rollout_calibration, drift_report, gen_alerts) | PASS | `impl/scripts/` | 7 scripts present (gen_alerts is the bonus tool mandated by §OPERATIONS). |
-| 21 | `tasks/todo.md`, `tasks/calibration_data_plan.md` | PASS | `impl/tasks/` | Both present. |
+| 20 | Scripts (calibrate, canary_eval, shadow_compare, replay_verdict, rollout_calibration, drift_report, gen_alerts) | PASS | `scripts/` | 7 scripts present (gen_alerts is the bonus tool mandated by §OPERATIONS). |
+| 21 | `tasks/todo.md`, `tasks/calibration_data_plan.md` | PASS | `tasks/` | Both present. |
 
 ### Core behaviors (non-negotiable)
 | # | Check | Status | Path | Reason |

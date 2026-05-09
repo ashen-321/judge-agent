@@ -71,16 +71,23 @@ def _pick_diverse_models(
 ) -> list[dict[str, Any]]:
     """Deterministic selection of `n` models maximizing family diversity.
 
-    Strategy: group registry entries by family in stable order, round-robin
-    pick one per family until `n` is filled. `prefer` lists family names to
+    Strategy: group registry entries by family, sort each group by
+    capability_rank (best first), then round-robin pick the top-ranked
+    model per family until `n` is filled. `prefer` lists family names to
     pull first (used by debate adversary pairings).
+
+    This ensures the jury always gets the highest-capability model from
+    each vendor, maximizing both diversity and quality.
     """
     groups: dict[str, list[dict[str, Any]]] = {}
     for entry in registry:
         groups.setdefault(entry.get("family", "unknown"), []).append(entry)
 
+    # Sort each family bucket by capability_rank (lower = better).
+    for family in groups:
+        groups[family].sort(key=lambda e: e.get("capability_rank", 99))
+
     family_order = list(prefer) + [f for f in groups if f not in prefer]
-    # Make the picking deterministic by registry-order of models within a family.
 
     picked: list[dict[str, Any]] = []
     round_idx = 0

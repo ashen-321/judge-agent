@@ -28,7 +28,7 @@ from schemas.verdict import (
 )
 from judge.verdict.disclosure import DisclosureRedactor
 
-BASE_YAML = Path("/opt/dlami/nvme/codes/judge-agent/impl/config/disclosure.yaml")
+BASE_YAML = Path(__file__).resolve().parents[2] / "config" / "disclosure.yaml"
 
 
 def _make_verdict() -> Verdict:

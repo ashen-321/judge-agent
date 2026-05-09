@@ -149,15 +149,14 @@ python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --report report.
 echo "exit: $?"    # 0 = PASS, 1 = FAIL, 2 = SETUP ERROR
 ```
 
-Expect exit `2` (SETUP ERROR) on a fresh clone — a signed calibration
-bundle under `config/calibration/` is required for full runtime scoring,
-and the cache is empty. The script tells you what's missing. Follow the
-hint or proceed to §5 to calibrate.
+Expect exit `0` (PASS) — the canary fixtures ship with embedded
+`expected_verdict` fields so scoring works offline without a calibration
+bundle. If any fixture fails, exit is `1`.
 
 Inspect the generated report:
 
 ```bash
-cat report.json | jq '.summary'
+cat report.json | jq '.'
 ```
 
 ---
@@ -173,7 +172,7 @@ For local dev you can bootstrap with synthetic items:
 ```bash
 mkdir -p config/calibration/raw
 # Place JSONL files, one labeled example per line. Schema lives in
-# judge/calibration/trainer.py::LabeledItem.
+# judge/calibration/trainer.py::CalibrationItem.
 # Minimum: 300 items per profile for M1 (unblocks Stage 4 code).
 # Production target: 2,000 per profile.
 ```
@@ -295,11 +294,15 @@ need checking.
 this show — it catches near-miss citations (e.g., the §7 example:
 Shazeer 2017 `CV²` loss mis-attributed to Fedus 2021 Switch).
 
-```bash
-python -m judge.cli \
-    --profile standard_research \
-    --artifact path/to/draft.md \
-    --output verdicts/draft-verdict.json
+```python
+from judge.orchestrator import judge
+
+verdict = judge(
+    raw_artifact=open("path/to/draft.md").read(),
+    artifact_type=ArtifactType.PROSE,
+    policy=load_profile("standard_research"),
+    # ... see §7.4 for full call signature
+)
 ```
 
 **What to watch in the verdict:**
@@ -317,11 +320,15 @@ constraints.
 **Use:** `profile=engineering`; enable `sandbox`, `simulator`,
 `math_cas`, `logical`, `retrieval`. Feasibility weight is 0.30.
 
-```bash
-python -m judge.cli \
-    --profile engineering \
-    --artifact path/to/proposal.md \
-    --declare '{"budget_gpus": 8, "wall_clock_hours": 24}'
+```python
+from judge.orchestrator import judge
+
+verdict = judge(
+    raw_artifact=open("path/to/proposal.md").read(),
+    artifact_type=ArtifactType.PROSE,
+    policy=load_profile("engineering"),
+    # ... see §7.4 for full call signature
+)
 ```
 
 **What to watch:**
@@ -412,7 +419,7 @@ assert log.verify_chain(), "audit log chain is broken"
 ### 8.3 Replay
 
 ```bash
-python -m scripts.replay_verdict <verdict_hash> --strict-deterministic
+python -m scripts.replay_verdict <verdict_hash> --report replay.json
 echo $?   # 0 on byte-identical deterministic regeneration
 ```
 
@@ -452,7 +459,7 @@ Logs: structured JSON on stdout.
 | `UnattributedClaimError` at verifier time | A Claim reached the orchestrator without `SubmissionProvenance`. | Check the decomposer isn't bypassing `ingestor.py`. Every claim MUST carry provenance. |
 | `NetworkAtVerifyTimeError` | A verifier declared `requires_network=True`. | That's intentional — retrieval uses a snapshot, not live web. Build the snapshot offline; point `retrieval.snapshot_id` at it. |
 | `HomogeneousJuryError` | Any model family > 50% of jurors. | Add diverse families to `config/providers.yaml::routing.debate_adversary_*` chains. |
-| `SignatureMismatchError` on calibration load | Signing key rotated past the 2-window retention. | Re-sign the artifact with the active key via `scripts/rollout_calibration.py --resign`. |
+| `SignatureMismatchError` on calibration load | Signing key rotated past the 2-window retention. | Re-run `scripts/calibrate.py` to produce a new signed artifact, then `scripts/rollout_calibration.py --new <id>`. |
 | p95 latency regressing | See `docs/runbooks/latency_slo_breach.md`. | Rotate out the slow provider via `config/providers.yaml::routing`. |
 | Runaway cost on a single verdict | Per-verdict token cap = 2× profile SLO. | Already hard-stopped with `abstention.reason = budget_exhausted`; check the runbook. |
 

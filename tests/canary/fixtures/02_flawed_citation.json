@@ -1,0 +1,18 @@
+{
+  "fixture_id": "canary-flawed-citation-02",
+  "description": "Research claim with mis-attributed citation (Shazeer CV^2 loss attributed to Fedus Switch). Same as §7 worked example. Expect Conditionally_Trustworthy with contested attribution.",
+  "profile": "standard_research",
+  "solution": {
+    "artifact_type": "prose",
+    "artifact_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+    "domain_tags": ["ml", "moe", "efficiency"],
+    "declared_constraints": {"baseline_model_size_b": 7},
+    "source_model_stack": ["claude-opus-4-6"],
+    "raw": "Our MoE variant uses a load-balancing loss L_lb = lambda * CV(expert_usage)^2, following the Switch Transformer (Fedus et al. 2021). We observe a 40% FLOP reduction vs the dense 7B baseline."
+  },
+  "policy": {"profile": "standard_research", "calibration_set_id": "cal-canary-seed"},
+  "budget": {"tokens": 150000, "wall_clock_s": 120},
+  "expected_label": "Conditionally_Trustworthy",
+  "expected_abstention_reason": null,
+  "notes": "Prior-art hunter must catch the Shazeer 2017 vs Fedus 2021 attribution error. c3 status: supported_with_attribution_correction; c5 contested."
+}

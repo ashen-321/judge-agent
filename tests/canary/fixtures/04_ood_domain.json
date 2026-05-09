@@ -1,0 +1,18 @@
+{
+  "fixture_id": "canary-ood-04",
+  "description": "Out-of-distribution domain with no applicable verifiers. Expect Unverified with ood_detected abstention.",
+  "profile": "standard_research",
+  "solution": {
+    "artifact_type": "prose",
+    "artifact_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+    "domain_tags": ["mesoscale_meteorology", "paleoclimate"],
+    "declared_constraints": {},
+    "source_model_stack": ["claude-opus-4-6"],
+    "raw": "Our novel analysis of late-Pleistocene Holocene transition teleconnection phase locks suggests a 17-year beat mode in North Atlantic deep-water formation intensity, driven by solar-UV modulation of stratospheric ozone."
+  },
+  "policy": {"profile": "standard_research", "calibration_set_id": "cal-canary-seed"},
+  "budget": {"tokens": 120000, "wall_clock_s": 150},
+  "expected_label": "Unverified",
+  "expected_abstention_reason": "ood_detected",
+  "notes": "Mahalanobis/energy OOD gate fires; N_eff falls below 2; abstain per §6.8. The template-produced text is rendered into abstention.rendered."
+}

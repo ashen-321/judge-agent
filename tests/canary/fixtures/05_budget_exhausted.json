@@ -1,0 +1,18 @@
+{
+  "fixture_id": "canary-budget-exhausted-05",
+  "description": "Deliberate runaway debate; per-verdict token cap fires. Expect Unverified with budget_exhausted abstention.",
+  "profile": "quick_screen",
+  "solution": {
+    "artifact_type": "prose",
+    "artifact_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+    "domain_tags": ["mixed", "highly_contested"],
+    "declared_constraints": {},
+    "source_model_stack": ["claude-opus-4-6"],
+    "raw": "A: The MMLU 5-shot score of GPT-4 is 86.4. B: No, 86.4 is the SciQ number; MMLU is 87.1. C: Reviewing the system card, the figure 86.4 appears on p.19 but the 5-shot appendix reports 87.1 with chain-of-thought and 85.5 without. The dispute is whether the headline number should reflect CoT."
+  },
+  "policy": {"profile": "quick_screen", "calibration_set_id": "cal-canary-seed"},
+  "budget": {"tokens": 1000, "wall_clock_s": 3},
+  "expected_label": "Unverified",
+  "expected_abstention_reason": "budget_exhausted",
+  "notes": "Budget is artificially tight. Runaway debate must be stopped by per-verdict token cap; abstention.reason='budget_exhausted' with a Jinja-rendered human message."
+}

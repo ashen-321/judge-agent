@@ -1,0 +1,39 @@
+groups:
+- name: judge_calibration_gates
+  rules:
+  - alert: CanaryECERegression
+    expr: judge_canary_ece_debiased - judge_canary_ece_debiased_baseline > 0.015
+    for: 15m
+    labels:
+      severity: page
+      action: hold_promotions
+      runbook: calibration_regression
+    annotations:
+      summary: "Canary ECE regressed by >1.5pp \u2014 auto-hold promotions"
+  - alert: CanaryCoverageDrift
+    expr: abs(judge_canary_cp_coverage - judge_canary_cp_coverage_target) > 0.02
+    for: 15m
+    labels:
+      severity: page
+      action: hold_promotions
+      runbook: calibration_regression
+    annotations:
+      summary: Canary CP coverage drifted >2pp from nominal
+  - alert: ACIShadowDrift7d
+    expr: abs(judge_shadow_aci_coverage - judge_shadow_aci_target) > 0.02
+    for: 7d
+    labels:
+      severity: ticket
+      action: switch_to_aci
+      runbook: calibration_regression
+    annotations:
+      summary: "Shadow ACI coverage drifted >2pp for 7 days \u2014 switch quantile"
+  - alert: AgreementInvariantBreach
+    expr: judge_canary_agreement_invariant_fail_rate > 0.05
+    for: 15m
+    labels:
+      severity: page
+      action: hold_promotions
+      runbook: calibration_regression
+    annotations:
+      summary: "\xA7A.5 / \xA75.1b agreement invariant failing on >5% canary"

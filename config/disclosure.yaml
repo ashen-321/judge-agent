@@ -1,0 +1,80 @@
+# Three-tier disclosure policy (v5 §TRUST / §TRANSPARENCY EXTENSIONS).
+# Spec: which fields are VISIBLE per tier. Any field not listed is visible.
+# redactions_applied in the emitted verdict lists the dotted paths masked
+# for the stamped tier; consumers must treat listed fields as ABSENT, not null.
+
+tiers:
+  submitter:
+    visible:
+      - verdict
+      - confidence
+      - rationale.prose
+      - remediation
+      - enhancements
+      - abstention
+      - jury.n_jurors
+      - jury.intensity
+      - jury.consensus_threshold
+      - jury.actual_consensus
+      - provenance.calibration_set_id
+      - provenance.code_version
+      - provenance.verdict_hash
+      - provenance.submission
+      - disclosure_level
+      - redactions_applied
+    hidden:
+      - rationale.dissent_log
+      - rationale.load_bearing_claims
+      - rationale.claim_graph_ref
+      - jury.model_ids
+      - jury.model_family_counts
+      - jury.construction_rationale
+      - jury.diversity_score
+      - jury.temperature_schedule
+      - jury.model_diversity_constraint
+      - provenance.signature
+      - provenance.retrieval
+      - provenance.provider_response_cache_ref
+      - provenance.pre_redaction_artifact_hash
+      # provenance.submission is visible to submitter: the submitter already
+      # knows their own submission_id/tenant_id.
+
+  operator:
+    visible:
+      - verdict
+      - confidence
+      - rationale.prose
+      - rationale.dissent_log
+      - rationale.load_bearing_claims
+      - rationale.claim_graph_ref
+      - remediation
+      - enhancements
+      - abstention
+      - jury.n_jurors
+      - jury.intensity
+      - jury.consensus_threshold
+      - jury.actual_consensus
+      - jury.model_ids
+      - jury.diversity_score
+      - jury.model_family_counts
+      - jury.construction_rationale
+      - provenance.calibration_set_id
+      - provenance.code_version
+      - provenance.verdict_hash
+      - provenance.prev_hash
+      - provenance.signature
+      - provenance.retrieval
+      - provenance.submission
+      - disclosure_level
+      - redactions_applied
+    hidden:
+      - provenance.provider_response_cache_ref
+      - provenance.pre_redaction_artifact_hash
+
+  auditor:
+    visible: ["*"]      # everything; auditor tier receives full payload
+    hidden: []
+
+# Tenant overrides live alongside at config/disclosure.<tenant_id>.yaml and
+# merge with this spec. Tenant config can never widen the auditor tier and
+# can never hide fields the submitter tier declared visible.

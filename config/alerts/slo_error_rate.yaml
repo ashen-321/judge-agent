@@ -1,0 +1,19 @@
+groups:
+- name: judge_slo_error_rate
+  rules:
+  - alert: JudgeErrorRateFastBurn
+    expr: (judge_error_rate_burn_1h > 0.02) and (judge_error_rate_burn_6h > 0.05)
+    for: 5m
+    labels:
+      severity: page
+      runbook: error_rate_slo_breach
+    annotations:
+      summary: Judge error-rate SLO fast-burn
+  - alert: JudgeErrorRateSlowBurn
+    expr: (judge_error_rate_burn_1d > 0.1) and (judge_error_rate_burn_3d > 0.1)
+    for: 1h
+    labels:
+      severity: ticket
+      runbook: error_rate_slo_breach
+    annotations:
+      summary: Judge error-rate SLO slow-burn

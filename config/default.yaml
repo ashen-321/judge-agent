@@ -1,0 +1,65 @@
+# Judge policy, profiles, SLOs, thresholds. Loaded at startup.
+# Numeric thresholds here are seeds only — real values come from the
+# calibration artifact keyed by calibration_set_id.
+
+judge_version: "0.5.0"
+
+enabled_profiles:
+  - quick_screen
+  - standard_research
+  - engineering
+  # math_proof and safety_critical are feature-flagged; enable post Stage-5 exit.
+
+feature_flags:
+  math_proof_profile: false
+  safety_critical_profile: false
+  lean_autoformalization: false
+  dawid_skene_aggregator: auto   # auto | force_ess | force_ds
+  shadow_aci: true
+  drift_auto_quarantine: false
+
+default_profile: standard_research
+
+policy:
+  max_jurors: 11
+  max_debate_rounds: 3
+  budget_penalty_alpha_delta: 0.05
+  alpha_floor: 0.01
+  sem_ent_abstain_seed: 0.5           # learned at calibration; this is fallback
+  agreement_invariant_threshold: 0.15  # |ord_prob - sigma(S_lambda)| ≤ 0.15
+
+calibration:
+  root: config/calibration
+  active_id_env: JUDGE_CALIBRATION_ID
+  signature_required: true             # hard abort on signature mismatch (v5)
+  alpha_targets: [0.05, 0.10, 0.15, 0.20]
+
+observability:
+  metrics:
+    stack: prometheus
+    port_env: PROMETHEUS_PORT
+  tracing:
+    stack: opentelemetry
+    endpoint_env: OTEL_EXPORTER_OTLP_ENDPOINT
+  logs:
+    format: structured_json
+
+signing:
+  algorithm: ECDSA-P256
+  backend_env: JUDGE_SIGNING_BACKEND     # file | aws_kms
+  rotation_days: 90
+  verify_only_retention_windows: 2
+
+storage:
+  audit_log_backend_env: AUDIT_LOG_BACKEND
+  response_cache_backend_env: RESPONSE_CACHE_BACKEND
+
+retry:
+  provider_max_attempts: 3
+  backoff_base_ms: 200
+  backoff_cap_ms: 8000
+  backoff_jitter_pct: 30
+
+disclosure:
+  default_tier: submitter
+  spec: config/disclosure.yaml

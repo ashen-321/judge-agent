@@ -1,0 +1,144 @@
+# Provider registry. All calls flow through response_cache.py and cost_ledger.py
+# (KMS-encrypted, tenant-scoped). Router uses capability classes, not vendor ids.
+
+registry:
+  - id: claude-opus-4-6
+    provider: bedrock_runtime
+    model_id: us.anthropic.claude-opus-4-6-v1:0
+    family: anthropic
+    capabilities: [json_mode, tools, long_context]
+    rpm_limit: 60
+    tpm_limit: 1_000_000
+    cost_per_1m_in: 15.00
+    cost_per_1m_out: 75.00
+    drift_canary_prompt_id: canonical_v1
+
+  - id: claude-sonnet-4-6
+    provider: bedrock_runtime
+    model_id: us.anthropic.claude-sonnet-4-6-v1:0
+    family: anthropic
+    capabilities: [json_mode, tools, long_context]
+    rpm_limit: 200
+    tpm_limit: 2_000_000
+    cost_per_1m_in: 3.00
+    cost_per_1m_out: 15.00
+    drift_canary_prompt_id: canonical_v1
+
+  - id: claude-haiku-4-5
+    provider: bedrock_runtime
+    model_id: us.anthropic.claude-haiku-4-5-v1:0
+    family: anthropic
+    capabilities: [json_mode, tools]
+    rpm_limit: 400
+    tpm_limit: 4_000_000
+    cost_per_1m_in: 0.80
+    cost_per_1m_out: 4.00
+    drift_canary_prompt_id: canonical_v1
+
+  - id: nova-pro
+    provider: bedrock_runtime
+    model_id: us.amazon.nova-pro-v1:0
+    family: amazon
+    capabilities: [json_mode, tools, long_context]
+    rpm_limit: 200
+    tpm_limit: 2_000_000
+    cost_per_1m_in: 0.80
+    cost_per_1m_out: 3.20
+    drift_canary_prompt_id: canonical_v1
+
+  - id: nova-lite
+    provider: bedrock_runtime
+    model_id: us.amazon.nova-lite-v1:0
+    family: amazon
+    capabilities: [json_mode, tools]
+    rpm_limit: 400
+    tpm_limit: 4_000_000
+    cost_per_1m_in: 0.06
+    cost_per_1m_out: 0.24
+    drift_canary_prompt_id: canonical_v1
+
+  - id: nova-micro
+    provider: bedrock_runtime
+    model_id: us.amazon.nova-micro-v1:0
+    family: amazon
+    capabilities: [json_mode]
+    rpm_limit: 1000
+    tpm_limit: 5_000_000
+    cost_per_1m_in: 0.035
+    cost_per_1m_out: 0.14
+    drift_canary_prompt_id: canonical_v1
+
+  - id: llama-3-3-70b
+    provider: bedrock_runtime
+    model_id: us.meta.llama3-3-70b-instruct-v1:0
+    family: meta
+    capabilities: [tools]
+    rpm_limit: 200
+    tpm_limit: 2_000_000
+    cost_per_1m_in: 0.72
+    cost_per_1m_out: 0.72
+    drift_canary_prompt_id: canonical_v1
+
+  - id: mistral-large-2
+    provider: bedrock_runtime
+    model_id: us.mistral.mistral-large-2407-v1:0
+    family: mistral
+    capabilities: [tools, json_mode]
+    rpm_limit: 200
+    tpm_limit: 2_000_000
+    cost_per_1m_in: 2.00
+    cost_per_1m_out: 6.00
+    drift_canary_prompt_id: canonical_v1
+
+  - id: gemini-2-5-pro
+    provider: gemini
+    model_id: gemini-2.5-pro
+    family: google
+    capabilities: [json_mode, tools, long_context]
+    rpm_limit: 60
+    tpm_limit: 1_000_000
+    cost_per_1m_in: 1.25
+    cost_per_1m_out: 10.00
+    drift_canary_prompt_id: canonical_v1
+
+  - id: gemini-2-5-flash
+    provider: gemini
+    model_id: gemini-2.5-flash
+    family: google
+    capabilities: [json_mode, tools, long_context]
+    rpm_limit: 200
+    tpm_limit: 4_000_000
+    cost_per_1m_in: 0.075
+    cost_per_1m_out: 0.30
+    drift_canary_prompt_id: canonical_v1
+
+# Fallback chains by capability class (§4.4). Router picks left-to-right
+# on rate-limit / 5xx / timeout / circuit-breaker-open.
+routing:
+  strong_reasoning:
+    - claude-opus-4-6
+    - gemini-2-5-pro
+    - claude-sonnet-4-6
+  fast_cheap:
+    - nova-lite
+    - gemini-2-5-flash
+    - claude-haiku-4-5
+  schema_extraction:
+    - claude-sonnet-4-6
+    - gemini-2-5-flash
+    - mistral-large-2
+  debate_adversary_a:
+    - claude-sonnet-4-6
+    - llama-3-3-70b
+  debate_adversary_b:
+    - gemini-2-5-pro
+    - mistral-large-2
+  long_context:
+    - gemini-2-5-pro
+    - claude-sonnet-4-6
+
+# Canonical drift-probe prompt identifiers → prompt bodies live in
+# the calibration artifact so changes version-bump calibration_set_id.
+drift:
+  probe_interval_seconds_env: DRIFT_PROBE_INTERVAL_SECONDS
+  drift_auto_quarantine_env: DRIFT_AUTO_QUARANTINE

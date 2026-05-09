@@ -1,0 +1,51 @@
+id: engineering
+enabled: true
+display_name: Engineering deliverable
+
+slo:
+  p50_latency_s: 60
+  p95_latency_s: 300
+  token_budget: 400_000
+  tool_call_budget: 60
+  abstention_rate_max: 0.10
+  cost_target_usd_p95: 3.50
+
+jury:
+  budget_tier: standard
+  n_jurors_cap: 7
+  intensity_ceiling: N_round_DDCR(2)
+  diversity_min_families: 3
+
+verifiers_enabled:
+  - logical
+  - math_cas
+  - retrieval
+  - sandbox
+  - simulator
+  - formal_smt
+
+aggregator:
+  lambda: 0.3
+  softcap_base_log_lr: 2.996
+
+axis_weights:
+  logical: 0.10
+  math: 0.10
+  grounding: 0.10
+  novelty: 0.05
+  feasibility: 0.30
+  fragility: 0.10
+  reproducibility: 0.15
+  risk: 0.10
+
+conformal:
+  alpha: 0.10
+  method: split_cp_regression+raps
+  shadow_aci: true
+
+cache:
+  response_cache_ttl_days: 30
+
+circuit_breakers:
+  verifier_error_rate_max: 0.05
+  verifier_p95_multiplier_max: 2.0

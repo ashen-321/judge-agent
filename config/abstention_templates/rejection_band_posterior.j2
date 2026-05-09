@@ -1,0 +1,10 @@
+We could not commit to a verdict: the posterior over labels falls in the
+calibrated rejection band. Top-label probability {{ top_label_probability | round(2) }}
+is below the accept threshold ({{ tau_accept | round(2) }}) and above the
+reject threshold ({{ tau_reject | round(2) }}), so the evidence is
+genuinely split between {{ prediction_set | join(' and ') }}.
+
+{% if dominant_component -%}
+The largest uncertainty source is **{{ dominant_component }}** — see the
+glossary entry and the load-bearing claims listed in the rationale.
+{%- endif %}

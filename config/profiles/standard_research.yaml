@@ -1,0 +1,53 @@
+id: standard_research
+enabled: true
+display_name: Standard research claim
+
+slo:
+  p50_latency_s: 45
+  p95_latency_s: 180
+  token_budget: 250_000
+  tool_call_budget: 40
+  abstention_rate_min: 0.05
+  abstention_rate_max: 0.15
+  cost_target_usd_p95: 2.00
+
+jury:
+  budget_tier: standard
+  n_jurors_cap: 7
+  intensity_ceiling: N_round_DDCR(2)
+  diversity_min_families: 3
+
+verifiers_enabled:
+  - logical
+  - math_cas
+  - retrieval
+  - novelty
+  - sandbox
+  - simulator
+  - formal_smt
+
+aggregator:
+  lambda: 0.3
+  softcap_base_log_lr: 2.996
+
+axis_weights:
+  logical: 0.15
+  math: 0.10
+  grounding: 0.25
+  novelty: 0.15
+  feasibility: 0.05
+  fragility: 0.15
+  reproducibility: 0.10
+  risk: 0.05
+
+conformal:
+  alpha: 0.10
+  method: split_cp_regression+raps
+  shadow_aci: true
+
+cache:
+  response_cache_ttl_days: 30
+
+circuit_breakers:
+  verifier_error_rate_max: 0.05
+  verifier_p95_multiplier_max: 2.0

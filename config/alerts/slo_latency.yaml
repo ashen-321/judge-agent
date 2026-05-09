@@ -1,0 +1,28 @@
+groups:
+- name: judge_slo_latency
+  rules:
+  - alert: JudgeLatencyFastBurn
+    expr: (((judge_latency_error_budget_burn_1h{profile="engineering"} > 0.02) and
+      (judge_latency_error_budget_burn_6h{profile="engineering"} > 0.05))) or (((judge_latency_error_budget_burn_1h{profile="quick_screen"}
+      > 0.02) and (judge_latency_error_budget_burn_6h{profile="quick_screen"} > 0.05)))
+      or (((judge_latency_error_budget_burn_1h{profile="standard_research"} > 0.02)
+      and (judge_latency_error_budget_burn_6h{profile="standard_research"} > 0.05)))
+    for: 5m
+    labels:
+      severity: page
+      runbook: latency_slo_breach
+    annotations:
+      summary: Judge latency SLO fast-burn on {{ $labels.profile }}
+      description: Error budget burning >2%/1h and >5%/6h.
+  - alert: JudgeLatencySlowBurn
+    expr: (((judge_latency_error_budget_burn_1d{profile="engineering"} > 0.1) and
+      (judge_latency_error_budget_burn_3d{profile="engineering"} > 0.1))) or (((judge_latency_error_budget_burn_1d{profile="quick_screen"}
+      > 0.1) and (judge_latency_error_budget_burn_3d{profile="quick_screen"} > 0.1)))
+      or (((judge_latency_error_budget_burn_1d{profile="standard_research"} > 0.1)
+      and (judge_latency_error_budget_burn_3d{profile="standard_research"} > 0.1)))
+    for: 1h
+    labels:
+      severity: ticket
+      runbook: latency_slo_breach
+    annotations:
+      summary: Judge latency SLO slow-burn on {{ $labels.profile }}

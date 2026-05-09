@@ -1,0 +1,477 @@
+# Getting Started — Judge Agent v5
+
+A 15-minute walkthrough. You'll install the judge, run it on a canary
+artifact, read the verdict, and verify the audit trail.
+
+This guide assumes you're on Linux or macOS with Python 3.11+ available.
+
+---
+
+## 0. What the judge does
+
+The Judge Agent appraises open-ended LLM-agent outputs on four
+properties — **trustworthiness, soundness, novelty, feasibility** —
+across an **eight-axis rubric** (logical, math, grounding, novelty,
+feasibility, fragility, reproducibility, risk). It emits a **signed,
+hash-chained, conformally-calibrated verdict** that an auditor can
+replay and a compliance reviewer can trace end-to-end.
+
+It is NOT a generator; it does not write code or rewrite papers. It
+produces evidence-anchored judgments with calibrated uncertainty.
+
+Read `docs/GLOSSARY.md` if unfamiliar with "conformal prediction,"
+"semantic entropy," or "N_eff."
+
+---
+
+## 1. Install
+
+```bash
+# 1. Clone + cd in
+cd /path/to/judge-agent/impl
+
+# 2. Create an isolated environment (uv recommended; pip works)
+uv venv --python 3.11
+source .venv/bin/activate
+
+# 3. Install the package + dev extras (tests, lint, hypothesis)
+uv pip install -e .[dev]
+
+# Or with plain pip:
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -e .[dev]
+```
+
+Optional provider SDKs are lazy — only install what you'll actually
+call:
+
+```bash
+uv pip install -e .[providers-openai]   # openai + anthropic + groq via OpenAI-compat
+uv pip install -e .[providers-gemini]   # google-genai
+```
+
+AWS Bedrock providers use `boto3`, which is already a core dependency.
+
+---
+
+## 2. Configure
+
+Copy the environment template and edit:
+
+```bash
+cp .env.example .env
+```
+
+Minimum viable settings for a local smoke test (no real provider calls):
+
+```bash
+# .env
+JUDGE_PROFILE=standard_research
+JUDGE_CALIBRATION_ID=cal-canary-seed
+JUDGE_CODE_VERSION=dev
+JUDGE_LOG_LEVEL=INFO
+
+JUDGE_SIGNING_BACKEND=file
+JUDGE_SIGNING_KEY_PATH=./.keys/signing_p256.pem
+AUDIT_LOG_BACKEND=jsonl
+AUDIT_LOG_PATH=./.state/audit.jsonl
+RESPONSE_CACHE_BACKEND=jsonl
+RESPONSE_CACHE_PATH=./.state/response_cache.jsonl
+
+PROMETHEUS_PORT=9464
+```
+
+For real traffic add provider credentials:
+
+```bash
+# Bedrock (uses default AWS credential chain)
+AWS_REGION=us-east-1
+
+# Or OpenAI-compatible (works for OpenAI, Anthropic direct, Groq, Together, Fireworks, local vLLM)
+OPENAI_COMPAT_OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_COMPAT_OPENAI_API_KEY=sk-...
+OPENAI_COMPAT_OPENAI_MODELS=gpt-4o,gpt-4o-mini
+```
+
+Mint a local signing key (dev only):
+
+```bash
+mkdir -p .keys .state
+python -c "
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import (
+    Encoding, PrivateFormat, NoEncryption,
+)
+k = ec.generate_private_key(ec.SECP256R1())
+open('.keys/signing_p256.pem', 'wb').write(
+    k.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+)
+print('wrote .keys/signing_p256.pem')
+"
+```
+
+For production use `JUDGE_SIGNING_BACKEND=aws_kms` and set
+`AWS_KMS_KEY_ID`.
+
+---
+
+## 3. Verify the install
+
+Run the unit + integration suite. Everything must pass offline:
+
+```bash
+python -m pytest -q
+```
+
+Expected: **315 passed, 2 skipped** (the two skips are `bench/live_latency`
+which runs in staging only, and the `hypothesis` property test if that
+dev extra is unavailable).
+
+Smoke-check the scripts:
+
+```bash
+# alerts are in sync with profiles (CI gate)
+python -m scripts.gen_alerts --check
+
+# canary eval scaffolding collects cleanly
+python -m scripts.canary_eval --help
+```
+
+---
+
+## 4. Run your first verdict (canary fixture)
+
+The repo ships 5 canary fixtures under `tests/canary/fixtures/`. The
+simplest end-to-end exercise is to evaluate them:
+
+```bash
+python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --json report.json
+echo "exit: $?"    # 0 = PASS, 1 = FAIL, 2 = SETUP ERROR
+```
+
+Expect exit `2` (SETUP ERROR) on a fresh clone — a signed calibration
+bundle under `config/calibration/` is required for full runtime scoring,
+and the cache is empty. The script tells you what's missing. Follow the
+hint or proceed to §5 to calibrate.
+
+Inspect the generated report:
+
+```bash
+cat report.json | jq '.summary'
+```
+
+---
+
+## 5. Produce a calibration artifact (one-time setup)
+
+Calibration is where the judge **learns** all decision-path thresholds
+(hard gates, τ_reject, τ_accept, NLI τ_ent, conformal quantiles).
+Without it, the judge emits `abstention.reason = calibration_missing`.
+
+For local dev you can bootstrap with synthetic items:
+
+```bash
+mkdir -p config/calibration/raw
+# Place JSONL files, one labeled example per line. Schema lives in
+# judge/calibration/trainer.py::LabeledItem.
+# Minimum: 300 items per profile for M1 (unblocks Stage 4 code).
+# Production target: 2,000 per profile.
+```
+
+Kick off the pipeline:
+
+```bash
+python -m scripts.calibrate \
+    --raw config/calibration/raw \
+    --out config/calibration \
+    --profile standard_research
+```
+
+On success you get `config/calibration/<calibration_set_id>/` holding
+`ordinal_head.pt`, `thresholds.yaml`, `conformal_quantiles.npz`,
+`priors.yaml`, `metadata.json`, and a KMS signature. Release-gate
+invariants (§A.5 / §B.9 / §C.9) are checked; any failure refuses the
+promotion.
+
+Wire the new artifact into production via the ONLY supported swap path:
+
+```bash
+python -m scripts.rollout_calibration --new <calibration_set_id>
+```
+
+The rollout runs a 15-minute canary soak + 7-day shadow-mode coverage
+check before activating. Rollback is a one-line flip:
+
+```bash
+python -m scripts.rollout_calibration --rollback
+```
+
+See `docs/DEPLOYMENT.md` for the full rollout procedure.
+
+---
+
+## 6. Read a verdict
+
+A verdict is a JSON document per `docs/DISCLOSURE.md`. Three tiers
+(submitter / operator / auditor) see different slices. Here's what an
+operator sees on the MoE-draft canary fixture from `§7` of the design:
+
+```jsonc
+{
+  "verdict_id": "01HYB...",
+  "verdict": {
+    "label": "Conditionally_Trustworthy",
+    "label_probabilities": {"Likely_Flawed": 0.03, "Unverified": 0.12,
+                            "Conditionally_Trustworthy": 0.62, "Trustworthy": 0.23},
+    "point_estimate_S": 0.63,
+    "S_lambda": 0.61,
+    "interval_S": {"lower": 0.49, "upper": 0.74, "method": "split_conformal_regression", "alpha": 0.1},
+    "prediction_set_label": {"set": ["Conditionally_Trustworthy", "Trustworthy"], "method": "RAPS"},
+    "agreement_invariant": {"abs_diff_ord_vs_Slambda": 0.03, "passed": true}
+  },
+  "confidence": {
+    "score": 0.63, "aleatoric_approx": 0.09, "epistemic_approx": 0.10,
+    "semantic_entropy_normalized": 0.42, "perturbation_stability": 0.77,
+    "ood_flag": false, "dominant_component": "epistemic"
+  },
+  "rationale": {
+    "prose": "...",                     // rendered FROM the claim tree
+    "load_bearing_claims": [...],       // which claims drove the label
+    "dissent_log": [...]
+  },
+  "remediation": [
+    {"claim_id": "c1", "issue_type": "unverifiable_empirical",
+     "suggested_fix": "Release checkpoints to enable independent recomputation of validation PPL.",
+     "expected_impact_on_S": 0.12}
+  ],
+  "jury": {
+    "n_jurors": 3, "intensity": "one_round_debate",
+    "model_family_counts": {"anthropic": 1, "google": 1, "meta": 1},
+    "construction_rationale": {"triggering_rule": "default_moderate", ...}
+  },
+  "abstention": {"recommended": false, "reason": null},
+  "provenance": {
+    "calibration_set_id": "cal-2026-q2",
+    "verdict_hash": "sha256:...",
+    "prev_hash": "sha256:...",
+    "signature": {"key_id": "...", "alg": "ECDSA-P256", ...},
+    "retrieval": {"snapshot_id": "...", "index_hash": "sha256:..."}
+  },
+  "disclosure_level": "operator",
+  "redactions_applied": ["provenance.provider_response_cache_ref",
+                        "provenance.pre_redaction_artifact_hash"]
+}
+```
+
+**How to read it:**
+
+1. `verdict.label` — the headline. Four levels: Likely_Flawed <
+   Unverified < Conditionally_Trustworthy < Trustworthy.
+2. `verdict.prediction_set_label` — the **calibrated uncertainty set**
+   (not just the mode). A prediction set of size 1 is confident; size
+   > 1 means the judge genuinely can't distinguish the labels in the
+   set at the configured α.
+3. `verdict.interval_S` — conformal interval on the continuous
+   aggregate. Wider means lower confidence.
+4. `confidence.dominant_component` — which kind of uncertainty dominates.
+   Determines the escalation (see §7.1 below).
+5. `rationale.load_bearing_claims` — the evidence the verdict hinges on.
+   All prose is rendered FROM these; never authored over them.
+6. `remediation` — what to change to raise the label.
+7. `provenance.verdict_hash` — plug this into
+   `scripts/replay_verdict.py` for a byte-identical regeneration.
+
+---
+
+## 7. Use cases
+
+### 7.1 Research-claim review
+
+**You have:** a paper draft or arXiv submission whose empirical claims
+need checking.
+
+**Use:** `profile=standard_research`; enable `retrieval`, `math_cas`,
+`logical`, `novelty` verifiers. The prior-art hunter is the star of
+this show — it catches near-miss citations (e.g., the §7 example:
+Shazeer 2017 `CV²` loss mis-attributed to Fedus 2021 Switch).
+
+```bash
+python -m judge.cli \
+    --profile standard_research \
+    --artifact path/to/draft.md \
+    --output verdicts/draft-verdict.json
+```
+
+**What to watch in the verdict:**
+- `c_k.status = supported_with_attribution_correction` → fix the
+  citation, not the math.
+- `confidence.dominant_component = epistemic` → more verifiers /
+  retrieval passes would tighten the interval.
+- `remediation[*].expected_impact_on_S` → the highest-ROI fix.
+
+### 7.2 Engineering deliverable review
+
+**You have:** a design proposal with resource / throughput / deadline
+constraints.
+
+**Use:** `profile=engineering`; enable `sandbox`, `simulator`,
+`math_cas`, `logical`, `retrieval`. Feasibility weight is 0.30.
+
+```bash
+python -m judge.cli \
+    --profile engineering \
+    --artifact path/to/proposal.md \
+    --declare '{"budget_gpus": 8, "wall_clock_hours": 24}'
+```
+
+**What to watch:**
+- `axes.feasibility.interval` wider than 0.2 → simulator can't bound
+  the numbers; ask for more declared constraints.
+- `abstention.reason = structural_disagreement` → the sandbox and the
+  simulator disagreed on a load-bearing claim. Surface both.
+
+### 7.3 Safety-critical / policy argument (feature-flagged in v1)
+
+Enable `safety_critical` in `config/default.yaml::enabled_profiles` once
+Stage-5 exit is met. This profile raises `n_jurors` to 11, `DDCR(3)`,
+consensus 0.85, and widens α to 0.05.
+
+### 7.4 Batch / pipeline integration
+
+Every `judge()` call is **idempotent**: calling twice with the same
+artifact + policy + calibration id returns the cached verdict byte-for-
+byte. Safe to put behind any retryable queue.
+
+```python
+from judge.orchestrator import judge
+from judge.memory import VerdictMemory
+
+memory = VerdictMemory.open(".state/verdicts.jsonl")
+verdict = judge(
+    raw_artifact=open("artifact.md").read(),
+    artifact_type=ArtifactType.PROSE,
+    submission_id="sub-abc123",
+    tenant_id="tnt-alpha",
+    provider=router.route("strong_reasoning"),
+    verifiers=[LogicalVerifier(...), MathCASVerifier(), RetrievalVerifier(...)],
+    policy=load_profile("standard_research"),
+    budget=Budget(tokens=250_000, wall_clock_s=180),
+    memory=memory,
+    build_jury=build_jury,
+    aggregate=aggregate_fn,
+    verdict_head_infer=head.infer,
+    explain=explainer.render,
+    emit=emitter.build_and_emit,
+)
+```
+
+### 7.5 Auditor replay
+
+Given a verdict hash, regenerate it byte-identically on deterministic
+fields:
+
+```bash
+python -m scripts.replay_verdict 8a3f...cb21 --report replay.json
+```
+
+Byte-diff output:
+- Deterministic fields (scores, CP intervals, claim-graph hash) MUST
+  match bitwise.
+- Stochastic fields (sample texts, debate transcripts) are checked for
+  same-semantic-cluster equivalence instead.
+
+Replay is **hermetic**: no external network, no KMS calls outside the
+original tenant scope. Set `JUDGE_REPLAY_TENANT_SCOPE` to the original
+tenant.
+
+---
+
+## 8. Verify an emitted verdict
+
+Three checks an auditor runs:
+
+### 8.1 Signature
+
+```python
+from judge.security.signing import VerdictSigner
+from judge.emitter import canonical_bytes_for
+
+signer = VerdictSigner.from_env()
+ok = signer.verify(canonical_bytes_for(verdict), verdict.provenance.signature)
+assert ok, "signature does not verify"
+```
+
+### 8.2 Hash chain
+
+```python
+from judge.observability.audit_log import JSONLAuditLog
+log = JSONLAuditLog(".state/audit.jsonl")
+assert log.verify_chain(), "audit log chain is broken"
+```
+
+### 8.3 Replay
+
+```bash
+python -m scripts.replay_verdict <verdict_hash> --strict-deterministic
+echo $?   # 0 on byte-identical deterministic regeneration
+```
+
+---
+
+## 9. Observability
+
+Prometheus text exposition is on `:${PROMETHEUS_PORT}`:
+
+```bash
+curl -s localhost:9464/metrics | grep judge_
+```
+
+Key signals (full list in `docs/runbooks/`):
+
+| Metric | Meaning |
+|---|---|
+| `judge_verdict_wall_clock_seconds{profile}` | p50/p95 per profile — drives latency SLO alerts |
+| `judge_verdict_cost_usd{profile}` | per-verdict $ — drives cost-cap alerts |
+| `judge_canary_ece_debiased` | release-gate ECE |
+| `judge_shadow_aci_coverage` | 7-day drift trigger |
+| `judge_abstention_reason_count{reason}` | where the judge gives up |
+| `judge_provider_drift_distance{model_id}` | canonical-prompt drift |
+| `judge_verifier_circuit_breaker_open{verifier}` | when a verifier is degraded |
+| `judge_jury_model_family_counts{family}` | family diversity audit |
+
+Traces: OTLP endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT`.
+Logs: structured JSON on stdout.
+
+---
+
+## 10. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| All verdicts are `Unverified` with `abstention.reason = calibration_missing` | No signed calibration artifact loaded. | Run `scripts/calibrate.py` then `scripts/rollout_calibration.py`. |
+| `UnattributedClaimError` at verifier time | A Claim reached the orchestrator without `SubmissionProvenance`. | Check the decomposer isn't bypassing `ingestor.py`. Every claim MUST carry provenance. |
+| `NetworkAtVerifyTimeError` | A verifier declared `requires_network=True`. | That's intentional — retrieval uses a snapshot, not live web. Build the snapshot offline; point `retrieval.snapshot_id` at it. |
+| `HomogeneousJuryError` | Any model family > 50% of jurors. | Add diverse families to `config/providers.yaml::routing.debate_adversary_*` chains. |
+| `SignatureMismatchError` on calibration load | Signing key rotated past the 2-window retention. | Re-sign the artifact with the active key via `scripts/rollout_calibration.py --resign`. |
+| p95 latency regressing | See `docs/runbooks/latency_slo_breach.md`. | Rotate out the slow provider via `config/providers.yaml::routing`. |
+| Runaway cost on a single verdict | Per-verdict token cap = 2× profile SLO. | Already hard-stopped with `abstention.reason = budget_exhausted`; check the runbook. |
+
+---
+
+## 11. Where to go next
+
+- `docs/DEPLOYMENT.md` — production topology, rollout, scaling
+- `docs/THREATS.md` — threat model + red-team cadence
+- `docs/DISCLOSURE.md` — field-level tier policy
+- `docs/ACCEPTANCE.md` — PERFORMANCE TARGETS proof surface
+- `docs/GLOSSARY.md` — uncertainty terms
+- `docs/runbooks/` — one per alert; symptom → diagnose → mitigate
+- `tasks/calibration_data_plan.md` — blocking deliverable before Stage 4
+
+For deeper reference: `judge_agent_design_4.md` (v0.4 design doc) and
+`judge_agent_deplyoy_4.md` (v5 deploy spec) are the source of truth.
+
+---
+
+*Stuck? File an issue and include the verdict's `verdict_hash` and the
+`calibration_set_id` so the replay harness can reproduce the state.*

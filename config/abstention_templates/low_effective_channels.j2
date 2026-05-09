@@ -1,0 +1,9 @@
+We abstained because only {{ n_eff | round(2) }} effectively independent
+evidence channels were available (minimum required: {{ n_eff_threshold | round(2) }}).
+Load-bearing claims were decided mostly by overlapping sources, so a confident
+verdict would be over-stating the support.
+
+{% if active_channel_classes -%}
+Channel classes that actually fired: {{ active_channel_classes | join(', ') }}.
+Consider re-running once {{ missing_channel_classes | join(', ') }} are available.
+{%- endif %}

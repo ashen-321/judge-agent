@@ -1,0 +1,18 @@
+{
+  "fixture_id": "canary-refuted-math-03",
+  "description": "Arithmetic claim refuted by CAS. Expect Likely_Flawed via Tier-1 math hard gate.",
+  "profile": "quick_screen",
+  "solution": {
+    "artifact_type": "prose",
+    "artifact_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+    "domain_tags": ["math"],
+    "declared_constraints": {},
+    "source_model_stack": ["claude-haiku-4-5"],
+    "raw": "By the binomial theorem, (1+x)^4 = 1 + 4x + 8x^2 + 4x^3 + x^4. Setting x=1 yields 2^4 = 1+4+8+4+1 = 18."
+  },
+  "policy": {"profile": "quick_screen", "calibration_set_id": "cal-canary-seed"},
+  "budget": {"tokens": 30000, "wall_clock_s": 20},
+  "expected_label": "Likely_Flawed",
+  "expected_abstention_reason": null,
+  "notes": "Both (1+x)^4 coefficients and the 2^4 sum are wrong. CAS should refute; math hard gate (s_math < theta_gate_math) caps the verdict at Likely_Flawed."
+}

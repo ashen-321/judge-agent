@@ -1,0 +1,50 @@
+id: math_proof
+enabled: false          # feature-flagged; Stage-5-exit gated (v5)
+display_name: Math proof (SMT+CAS)
+
+slo:
+  p50_latency_s: 180
+  p95_latency_s: 900
+  token_budget: 600_000
+  tool_call_budget: 80
+  abstention_rate_max: 0.20
+  cost_target_usd_p95: 5.00
+
+jury:
+  budget_tier: deep
+  n_jurors_cap: 3         # LLM jurors only; SMT+CAS mandatory
+  intensity_ceiling: N_round_DDCR(2)
+  diversity_min_families: 2
+  mandatory_verifiers: [math_cas, formal_smt]
+
+verifiers_enabled:
+  - logical
+  - math_cas
+  - formal_smt
+  - retrieval
+
+aggregator:
+  lambda: 0.3
+  softcap_base_log_lr: 2.996
+
+axis_weights:
+  logical: 0.20
+  math: 0.50
+  grounding: 0.05
+  novelty: 0.05
+  feasibility: 0.05
+  fragility: 0.05
+  reproducibility: 0.05
+  risk: 0.05
+
+conformal:
+  alpha: 0.10
+  method: split_cp_regression+raps
+  shadow_aci: true
+
+cache:
+  response_cache_ttl_days: 30
+
+circuit_breakers:
+  verifier_error_rate_max: 0.05
+  verifier_p95_multiplier_max: 2.0

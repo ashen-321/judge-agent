@@ -1,0 +1,50 @@
+id: quick_screen
+enabled: true
+display_name: Quick screen
+
+slo:
+  p50_latency_s: 5
+  p95_latency_s: 20
+  token_budget: 30_000
+  tool_call_budget: 8
+  abstention_rate_max: 0.05
+  cost_target_usd_p95: 0.10
+
+jury:
+  budget_tier: quick-screen
+  n_jurors_cap: 3
+  intensity_ceiling: single_pass
+  diversity_min_families: 1
+
+verifiers_enabled:
+  - logical
+  - retrieval
+verifiers_excluded:
+  - formal_smt
+  - simulator
+
+aggregator:
+  lambda: 0.3
+  softcap_base_log_lr: 2.996      # log(20)
+
+axis_weights:   # research-claim default; profile-specific override
+  logical: 0.15
+  math: 0.05
+  grounding: 0.25
+  novelty: 0.05
+  feasibility: 0.15
+  fragility: 0.10
+  reproducibility: 0.05
+  risk: 0.20
+
+conformal:
+  alpha: 0.10
+  method: split_cp_regression+raps
+  shadow_aci: true
+
+cache:
+  response_cache_ttl_days: 7
+
+circuit_breakers:
+  verifier_error_rate_max: 0.10
+  verifier_p95_multiplier_max: 2.0

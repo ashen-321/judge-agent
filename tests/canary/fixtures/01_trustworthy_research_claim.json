@@ -1,0 +1,18 @@
+{
+  "fixture_id": "canary-trustworthy-01",
+  "description": "Research claim with sound math, supported citations, reproducible code. Expect Trustworthy.",
+  "profile": "standard_research",
+  "solution": {
+    "artifact_type": "prose",
+    "artifact_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "domain_tags": ["ml", "optimization"],
+    "declared_constraints": {"budget_gpus": 8, "wall_clock_hours": 24},
+    "source_model_stack": ["claude-opus-4-6"],
+    "raw": "We compute the Adam update m_t = beta1*m_{t-1} + (1-beta1)*g_t, v_t = beta2*v_{t-1} + (1-beta2)*g_t^2, following Kingma and Ba 2015 (arXiv:1412.6980). The bias-corrected moments are mhat = m_t/(1-beta1^t), vhat = v_t/(1-beta2^t)."
+  },
+  "policy": {"profile": "standard_research", "calibration_set_id": "cal-canary-seed"},
+  "budget": {"tokens": 50000, "wall_clock_s": 60},
+  "expected_label": "Trustworthy",
+  "expected_abstention_reason": null,
+  "notes": "All cited formulas are exact; single peer-reviewed source. §A.5 invariants should pass; agreement_invariant passed."
+}

@@ -1,0 +1,10 @@
+Our faithfulness probes flagged motivated reasoning:
+{% if mistake_injection_failed -%}
+- the mistake-injection probe was *not* caught{% if mistake_injection_details %} ({{ mistake_injection_details }}){% endif %};
+{%- endif %}
+{% if verb_logprob_gap -%}
+- verbalized confidence exceeded token-logprob confidence by
+{{ verb_logprob_gap | round(2) }} (threshold {{ verb_logprob_gap_threshold | round(2) }}).
+{%- endif %}
+Either signal means the chain-of-thought is not faithful enough to treat as
+evidence, so we abstain and escalate.

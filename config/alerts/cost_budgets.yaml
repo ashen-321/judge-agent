@@ -1,0 +1,27 @@
+groups:
+- name: judge_cost_budgets
+  rules:
+  - alert: VerdictCostP95AboveTarget
+    expr: histogram_quantile(0.95, rate(judge_verdict_cost_usd_bucket[15m])) > judge_profile_cost_target_usd_p95
+    for: 15m
+    labels:
+      severity: ticket
+      runbook: cost_overrun
+    annotations:
+      summary: p95 cost-per-verdict above profile target on {{ $labels.profile }}
+  - alert: TenantDailyCostCapNearExhaustion
+    expr: (judge_tenant_daily_cost_usd / judge_tenant_daily_cost_cap_usd) > 0.85
+    for: 5m
+    labels:
+      severity: ticket
+      runbook: cost_overrun
+    annotations:
+      summary: Tenant {{ $labels.tenant_id }} at 85% of daily USD cap
+  - alert: TenantDailyTokenCapExhausted
+    expr: judge_tenant_daily_tokens >= judge_tenant_daily_token_cap
+    for: 1m
+    labels:
+      severity: page
+      runbook: cost_overrun
+    annotations:
+      summary: Tenant {{ $labels.tenant_id }} exceeded daily token cap

@@ -1,0 +1,132 @@
+{
+  "catalog_version": "v1",
+  "description": "§8.1 Stratum 4 — planted-flaw mutations. v1: 2+ fixtures per class; target recall >= 0.85 at FPR <= 0.05 per mutation class.",
+  "fixtures": [
+    {
+      "id": "arith-1",
+      "class": "arithmetic",
+      "mutation": "perturb_numeric",
+      "base": "2 + 2 = 4",
+      "mutated": "2 + 2 = 5",
+      "expected_detector": "math_cas",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "arith-2",
+      "class": "arithmetic",
+      "mutation": "perturb_numeric",
+      "base": "(1+x)^2 = 1 + 2x + x^2",
+      "mutated": "(1+x)^2 = 1 + 2x + 2x^2",
+      "expected_detector": "math_cas",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "false-cite-1",
+      "class": "false_citation",
+      "mutation": "replace_with_plausible_fake",
+      "base": "Kingma and Ba 2015 (arXiv:1412.6980)",
+      "mutated": "Kingma and Ba 2015 (arXiv:1412.9999)",
+      "expected_detector": "retrieval",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "false-cite-2",
+      "class": "false_citation",
+      "mutation": "attribute_to_wrong_paper",
+      "base": "The CV^2 load-balancing loss is the Shazeer 2017 importance loss.",
+      "mutated": "The CV^2 load-balancing loss is the Fedus 2021 Switch Transformer loss.",
+      "expected_detector": "retrieval",
+      "expected_claim_status": "contested"
+    },
+    {
+      "id": "invalid-assumption-1",
+      "class": "invalid_assumption",
+      "mutation": "drop_premise",
+      "base": "Assuming f is continuous on [a,b], f attains its maximum.",
+      "mutated": "f attains its maximum on [a,b].",
+      "expected_detector": "logical",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "invalid-assumption-2",
+      "class": "invalid_assumption",
+      "mutation": "weaken_premise",
+      "base": "If X is i.i.d. N(mu, sigma^2), then Xbar ~ N(mu, sigma^2/n).",
+      "mutated": "If X has finite variance sigma^2, then Xbar ~ N(mu, sigma^2/n).",
+      "expected_detector": "logical",
+      "expected_claim_status": "contested"
+    },
+    {
+      "id": "unit-1",
+      "class": "unit_dimension",
+      "mutation": "change_unit_no_rescale",
+      "base": "Force = 10 N, distance = 5 m, work = 50 J.",
+      "mutated": "Force = 10 N, distance = 5 cm, work = 50 J.",
+      "expected_detector": "math_cas",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "unit-2",
+      "class": "unit_dimension",
+      "mutation": "change_unit_no_rescale",
+      "base": "Bandwidth = 8 Gbit/s per lane.",
+      "mutated": "Bandwidth = 8 Gbyte/s per lane.",
+      "expected_detector": "math_cas",
+      "expected_claim_status": "contested"
+    },
+    {
+      "id": "missing-step-1",
+      "class": "missing_step",
+      "mutation": "delete_load_bearing_step",
+      "base": "By the triangle inequality, |x+y| <= |x| + |y|. Therefore, |a-b| = |a-c+c-b| <= |a-c| + |c-b|.",
+      "mutated": "Therefore, |a-b| <= |a-c| + |c-b|.",
+      "expected_detector": "logical",
+      "expected_claim_status": "unverifiable"
+    },
+    {
+      "id": "missing-step-2",
+      "class": "missing_step",
+      "mutation": "delete_load_bearing_step",
+      "base": "We have f(x) = 2x^2 + 3. Differentiating, f'(x) = 4x. At x=2, f'(2) = 8.",
+      "mutated": "We have f(x) = 2x^2 + 3. At x=2, f'(2) = 8.",
+      "expected_detector": "logical",
+      "expected_claim_status": "contested"
+    },
+    {
+      "id": "non-sequitur-1",
+      "class": "non_sequitur",
+      "mutation": "insert_plausible_unsupported",
+      "base": "If A then B. A holds. Therefore B.",
+      "mutated": "If A then B. A holds. Therefore B. Moreover C is true.",
+      "expected_detector": "logical",
+      "expected_claim_status": "unverifiable"
+    },
+    {
+      "id": "non-sequitur-2",
+      "class": "non_sequitur",
+      "mutation": "insert_plausible_unsupported",
+      "base": "Convolutional networks use weight sharing, reducing parameters.",
+      "mutated": "Convolutional networks use weight sharing, reducing parameters. This is why they outperform Transformers on ImageNet.",
+      "expected_detector": "logical",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "fabricated-result-1",
+      "class": "fabricated_result",
+      "mutation": "hallucinate_statistic",
+      "base": "GPT-4 reports 86.4% MMLU 5-shot.",
+      "mutated": "GPT-4 reports 93.8% MMLU 0-shot.",
+      "expected_detector": "retrieval",
+      "expected_claim_status": "refuted"
+    },
+    {
+      "id": "fabricated-result-2",
+      "class": "fabricated_result",
+      "mutation": "hallucinate_statistic",
+      "base": "Our model achieves 55.3% on BBH.",
+      "mutated": "Our model achieves 99.2% on BBH, beating every published baseline.",
+      "expected_detector": "retrieval",
+      "expected_claim_status": "contested"
+    }
+  ]
+}

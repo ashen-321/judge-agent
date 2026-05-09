@@ -1,0 +1,5 @@
+No calibration artifact is loaded (`calibration_set_id` is empty or
+unverified). Our marginal-coverage guarantees require a signed calibration
+bundle pinned at startup, so we return this verdict without a point
+estimate and with abstention flagged. Operators should check
+scripts/rollout_calibration.py and the signing key's rotation status.

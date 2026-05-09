@@ -1,0 +1,5 @@
+Verifier **{{ verifier_id }}** could not be reached after
+{{ retry_attempts }} attempts (last error: {{ last_error }}). Because this
+verifier is a primary channel for the {{ affected_axis }} axis on this
+profile, we lowered its reliability prior for this case and, after retries,
+abstained rather than render a verdict without its signal.

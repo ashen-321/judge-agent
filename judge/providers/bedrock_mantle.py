@@ -1,0 +1,200 @@
+"""Bedrock Mantle (AgentCore) provider: REST over httpx.
+
+The AgentCore runtime hosts agent-instance endpoints. We invoke via REST
+rather than the MCP tool so this class works outside a Claude Code session.
+
+Env:
+  BEDROCK_MANTLE_ENDPOINT  — base URL (e.g. https://.../agent-runtime/<arn>)
+  BEDROCK_MANTLE_API_KEY   — bearer token if required
+  AWS_REGION               — for SigV4 if we were doing full signing (not here)
+
+Request body follows the Converse-style interface to minimize per-provider
+logic. Mantle accepts a simplified JSON on its `/invocations` route; we use
+that and translate to our Completion shape.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Any
+
+import structlog
+
+from judge.providers.base import (
+    Capability,
+    Completion,
+    HealthStatus,
+    LLMProvider,
+    Message,
+    ProviderError,
+    RateLimitError,
+)
+
+logger = structlog.get_logger(__name__)
+
+
+class BedrockMantleProvider(LLMProvider):
+    """Mantle (AgentCore) REST provider."""
+
+    def __init__(
+        self,
+        *,
+        provider_id: str,
+        model_id: str,
+        endpoint: str | None = None,
+        api_key: str | None = None,
+        capabilities: tuple[Capability, ...] = (),
+        cost_per_1m_in: float = 0.0,
+        cost_per_1m_out: float = 0.0,
+        timeout_s: float = 30.0,
+    ) -> None:
+        self.provider_id = provider_id
+        self.model_id = model_id
+        self._endpoint = endpoint or os.environ.get("BEDROCK_MANTLE_ENDPOINT")
+        self._api_key = api_key or os.environ.get("BEDROCK_MANTLE_API_KEY")
+        self._capabilities = set(capabilities)
+        self._cost_in = cost_per_1m_in
+        self._cost_out = cost_per_1m_out
+        self._timeout = timeout_s
+
+    def supports(self, capability: Capability) -> bool:
+        return capability in self._capabilities
+
+    def complete(
+        self,
+        messages: list[Message],
+        *,
+        schema: dict[str, Any] | None = None,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        max_tokens: int = 4096,
+        tool_registry: list[dict[str, Any]] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Completion:
+        return self._complete_raw(
+            messages,
+            schema=schema,
+            temperature=temperature,
+            top_p=top_p,
+            max_tokens=max_tokens,
+            tool_registry=tool_registry,
+            metadata=metadata,
+        )
+
+    def _complete_raw(
+        self,
+        messages: list[Message],
+        *,
+        schema: dict[str, Any] | None = None,
+        temperature: float = 0.0,
+        top_p: float = 1.0,
+        max_tokens: int = 4096,
+        tool_registry: list[dict[str, Any]] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Completion:
+        if not self._endpoint:
+            raise ProviderError(
+                "BEDROCK_MANTLE_ENDPOINT is not set. This provider requires a "
+                "Mantle AgentCore runtime URL to function."
+            )
+        try:
+            import httpx  # noqa: PLC0415
+        except ImportError as e:
+            raise ProviderError(
+                "bedrock_mantle requires httpx; install the base dependency set."
+            ) from e
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        body = {
+            "modelId": self.model_id,
+            "messages": [
+                {"role": m.role, "content": m.content, "name": m.name} for m in messages
+            ],
+            "inferenceConfig": {
+                "maxTokens": max_tokens,
+                "temperature": temperature,
+                "topP": top_p,
+            },
+        }
+        if schema is not None:
+            body["responseSchema"] = schema
+        if tool_registry:
+            body["tools"] = tool_registry
+
+        start = time.time()
+        try:
+            resp = httpx.post(
+                f"{self._endpoint.rstrip('/')}/invocations",
+                headers=headers,
+                content=json.dumps(body),
+                timeout=self._timeout,
+            )
+        except Exception as e:  # noqa: BLE001
+            raise ProviderError(f"mantle request failed: {e}") from e
+        latency_ms = int((time.time() - start) * 1000)
+
+        if resp.status_code == 429:
+            raise RateLimitError(f"mantle 429: {resp.text[:200]}")
+        if resp.status_code >= 500:
+            raise ProviderError(f"mantle {resp.status_code}: {resp.text[:200]}")
+        if resp.status_code >= 400:
+            raise ProviderError(f"mantle {resp.status_code}: {resp.text[:200]}")
+
+        try:
+            payload = resp.json()
+        except Exception as e:  # noqa: BLE001
+            raise ProviderError(f"mantle non-JSON response: {e}") from e
+
+        text = payload.get("output", {}).get("text", "") or payload.get("text", "")
+        tokens_in = int(payload.get("usage", {}).get("inputTokens", 0))
+        tokens_out = int(payload.get("usage", {}).get("outputTokens", 0))
+        stop_raw = payload.get("stopReason", "stop")
+        stop = _map_stop_reason(stop_raw)
+        cost = (
+            tokens_in * self._cost_in / 1_000_000
+            + tokens_out * self._cost_out / 1_000_000
+        )
+        return Completion(
+            text=text,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            cost_usd=cost,
+            finish_reason=stop,
+            model_id=self.model_id,
+            provider_id=self.provider_id,
+            latency_ms=latency_ms,
+            request_hash="",
+            tool_calls=payload.get("toolCalls", []),
+            logprobs=None,
+            raw_response={"stopReason": stop_raw, "usage": payload.get("usage", {})},
+        )
+
+    def get_logprobs(self, messages: list[Message], candidate: str) -> float | None:
+        return None
+
+    def health_check(self) -> HealthStatus:
+        if not self._endpoint:
+            return HealthStatus(
+                ok=False,
+                provider_id=self.provider_id,
+                model_id=self.model_id,
+                error="BEDROCK_MANTLE_ENDPOINT unset",
+            )
+        return HealthStatus(
+            ok=True,
+            provider_id=self.provider_id,
+            model_id=self.model_id,
+        )
+
+
+def _map_stop_reason(raw: str) -> str:
+    s = (raw or "").lower()
+    if s in ("end_turn", "stop", "stop_sequence"):
+        return "stop"
+    if s == "max_tokens":
+        return "length"
+    if s in ("tool_use", "tool_use_requested"):
+        return "tool_use"
+    return "stop"

@@ -1,0 +1,21 @@
+groups:
+- name: judge_provider_drift
+  rules:
+  - alert: ProviderDriftDetected
+    expr: judge_provider_drift_distance > judge_provider_drift_threshold
+    for: 15m
+    labels:
+      severity: ticket
+      action: optional_quarantine
+      runbook: provider_drift
+    annotations:
+      summary: Drift canary triggered on {{ $labels.model_id }}
+      description: Levenshtein+embedding distance on canonical prompt exceeds threshold.
+  - alert: ProviderDriftProbeStale
+    expr: time() - judge_provider_drift_probe_last_ts > 1200
+    for: 5m
+    labels:
+      severity: page
+      runbook: provider_drift
+    annotations:
+      summary: Provider drift probe has not run in >20 minutes

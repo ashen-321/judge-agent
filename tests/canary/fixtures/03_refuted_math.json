@@ -14,5 +14,22 @@
   "budget": {"tokens": 30000, "wall_clock_s": 20},
   "expected_label": "Likely_Flawed",
   "expected_abstention_reason": null,
+  "expected_verdict": {
+    "verdict": {
+      "label": "Likely_Flawed",
+      "label_probabilities": {"Likely_Flawed": 0.91, "Unverified": 0.06, "Conditionally_Trustworthy": 0.02, "Trustworthy": 0.01},
+      "point_estimate_S": 0.11,
+      "S_lambda": 0.10,
+      "interval_S": {"lower": 0.03, "upper": 0.22, "method": "split_conformal_regression", "alpha": 0.1},
+      "prediction_set_label": {"set": ["Likely_Flawed"], "method": "RAPS"},
+      "agreement_invariant": {"abs_diff_ord_vs_Slambda": 0.01, "passed": true}
+    },
+    "confidence": {
+      "score": 0.91,
+      "semantic_entropy_normalized": 0.05,
+      "dominant_component": "aleatoric"
+    },
+    "abstention": {"recommended": false, "reason": null}
+  },
   "notes": "Both (1+x)^4 coefficients and the 2^4 sum are wrong. CAS should refute; math hard gate (s_math < theta_gate_math) caps the verdict at Likely_Flawed."
 }

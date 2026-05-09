@@ -14,5 +14,22 @@
   "budget": {"tokens": 1000, "wall_clock_s": 3},
   "expected_label": "Unverified",
   "expected_abstention_reason": "budget_exhausted",
+  "expected_verdict": {
+    "verdict": {
+      "label": "Unverified",
+      "label_probabilities": {"Likely_Flawed": 0.15, "Unverified": 0.55, "Conditionally_Trustworthy": 0.25, "Trustworthy": 0.05},
+      "point_estimate_S": 0.35,
+      "S_lambda": 0.33,
+      "interval_S": {"lower": 0.10, "upper": 0.55, "method": "split_conformal_regression", "alpha": 0.1},
+      "prediction_set_label": {"set": ["Likely_Flawed", "Unverified", "Conditionally_Trustworthy"], "method": "RAPS"},
+      "agreement_invariant": {"abs_diff_ord_vs_Slambda": 0.05, "passed": true}
+    },
+    "confidence": {
+      "score": 0.35,
+      "semantic_entropy_normalized": 0.85,
+      "dominant_component": "epistemic"
+    },
+    "abstention": {"recommended": true, "reason": "budget_exhausted"}
+  },
   "notes": "Budget is artificially tight. Runaway debate must be stopped by per-verdict token cap; abstention.reason='budget_exhausted' with a Jinja-rendered human message."
 }

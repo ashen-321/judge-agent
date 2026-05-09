@@ -145,7 +145,7 @@ The repo ships 5 canary fixtures under `tests/canary/fixtures/`. The
 simplest end-to-end exercise is to evaluate them:
 
 ```bash
-python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --json report.json
+python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --report report.json
 echo "exit: $?"    # 0 = PASS, 1 = FAIL, 2 = SETUP ERROR
 ```
 

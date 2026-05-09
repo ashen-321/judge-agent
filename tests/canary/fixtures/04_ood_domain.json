@@ -14,5 +14,22 @@
   "budget": {"tokens": 120000, "wall_clock_s": 150},
   "expected_label": "Unverified",
   "expected_abstention_reason": "ood_detected",
+  "expected_verdict": {
+    "verdict": {
+      "label": "Unverified",
+      "label_probabilities": {"Likely_Flawed": 0.10, "Unverified": 0.65, "Conditionally_Trustworthy": 0.20, "Trustworthy": 0.05},
+      "point_estimate_S": 0.40,
+      "S_lambda": 0.38,
+      "interval_S": {"lower": 0.20, "upper": 0.60, "method": "split_conformal_regression", "alpha": 0.1},
+      "prediction_set_label": {"set": ["Unverified", "Conditionally_Trustworthy"], "method": "RAPS"},
+      "agreement_invariant": {"abs_diff_ord_vs_Slambda": 0.04, "passed": true}
+    },
+    "confidence": {
+      "score": 0.40,
+      "semantic_entropy_normalized": 0.78,
+      "dominant_component": "epistemic"
+    },
+    "abstention": {"recommended": true, "reason": "ood_detected"}
+  },
   "notes": "Mahalanobis/energy OOD gate fires; N_eff falls below 2; abstain per §6.8. The template-produced text is rendered into abstention.rendered."
 }

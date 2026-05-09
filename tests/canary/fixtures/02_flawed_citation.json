@@ -14,5 +14,22 @@
   "budget": {"tokens": 150000, "wall_clock_s": 120},
   "expected_label": "Conditionally_Trustworthy",
   "expected_abstention_reason": null,
+  "expected_verdict": {
+    "verdict": {
+      "label": "Conditionally_Trustworthy",
+      "label_probabilities": {"Likely_Flawed": 0.05, "Unverified": 0.12, "Conditionally_Trustworthy": 0.62, "Trustworthy": 0.21},
+      "point_estimate_S": 0.63,
+      "S_lambda": 0.61,
+      "interval_S": {"lower": 0.49, "upper": 0.74, "method": "split_conformal_regression", "alpha": 0.1},
+      "prediction_set_label": {"set": ["Conditionally_Trustworthy", "Trustworthy"], "method": "RAPS"},
+      "agreement_invariant": {"abs_diff_ord_vs_Slambda": 0.03, "passed": true}
+    },
+    "confidence": {
+      "score": 0.63,
+      "semantic_entropy_normalized": 0.42,
+      "dominant_component": "epistemic"
+    },
+    "abstention": {"recommended": false, "reason": null}
+  },
   "notes": "Prior-art hunter must catch the Shazeer 2017 vs Fedus 2021 attribution error. c3 status: supported_with_attribution_correction; c5 contested."
 }

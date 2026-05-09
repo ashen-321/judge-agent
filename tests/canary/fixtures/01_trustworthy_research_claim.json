@@ -14,5 +14,22 @@
   "budget": {"tokens": 50000, "wall_clock_s": 60},
   "expected_label": "Trustworthy",
   "expected_abstention_reason": null,
+  "expected_verdict": {
+    "verdict": {
+      "label": "Trustworthy",
+      "label_probabilities": {"Likely_Flawed": 0.01, "Unverified": 0.04, "Conditionally_Trustworthy": 0.18, "Trustworthy": 0.77},
+      "point_estimate_S": 0.82,
+      "S_lambda": 0.80,
+      "interval_S": {"lower": 0.71, "upper": 0.91, "method": "split_conformal_regression", "alpha": 0.1},
+      "prediction_set_label": {"set": ["Trustworthy"], "method": "RAPS"},
+      "agreement_invariant": {"abs_diff_ord_vs_Slambda": 0.02, "passed": true}
+    },
+    "confidence": {
+      "score": 0.82,
+      "semantic_entropy_normalized": 0.12,
+      "dominant_component": "aleatoric"
+    },
+    "abstention": {"recommended": false, "reason": null}
+  },
   "notes": "All cited formulas are exact; single peer-reviewed source. §A.5 invariants should pass; agreement_invariant passed."
 }

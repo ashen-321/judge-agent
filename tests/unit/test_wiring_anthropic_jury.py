@@ -210,7 +210,9 @@ def test_run_ddcr_skips_with_one_provider(monkeypatch: pytest.MonkeyPatch) -> No
     assert bb.results == []
 
 
-def test_build_verifiers_fanout(monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ARG001
+def test_build_verifiers_fanout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Disable the math-CAS append so the test isolates the LLM fan-out logic.
+    monkeypatch.setenv("JUDGE_DISABLE_MATH_CAS", "1")
     pool = _fake_pool()
     verifiers = wa._build_verifiers_for_jury(
         default_provider=pool["a1"],
@@ -223,9 +225,26 @@ def test_build_verifiers_fanout(monkeypatch: pytest.MonkeyPatch) -> None:  # noq
     assert ids == ["logical-0", "logical-1", "logical-2"]
 
 
-def test_build_verifiers_single_default_when_empty(
-    monkeypatch: pytest.MonkeyPatch,  # noqa: ARG001
+def test_build_verifiers_appends_math_cas(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """With math-CAS enabled (default), the fan-out list gains a CAS verifier."""
+    monkeypatch.delenv("JUDGE_DISABLE_MATH_CAS", raising=False)
+    pool = _fake_pool()
+    verifiers = wa._build_verifiers_for_jury(
+        default_provider=pool["a1"],
+        live_providers=pool,
+        jury_model_ids=["a1", "q1", "m1", "z1", "d1"],
+        k_fanout=3,
+    )
+    ids = [v.config.verifier_id for v in verifiers]
+    assert ids == ["logical-0", "logical-1", "logical-2", "math_cas"]
+
+
+def test_build_verifiers_single_default_when_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JUDGE_DISABLE_MATH_CAS", "1")
     pool = _fake_pool()
     verifiers = wa._build_verifiers_for_jury(
         default_provider=pool["a1"],

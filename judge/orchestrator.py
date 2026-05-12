@@ -438,6 +438,11 @@ def judge(
     # --- build jury + blackboard ------------------------------------
     blackboard = Blackboard(solution=solution, dag=dag)
     jury = build_jury(ingest.case, policy)
+    # Expose the jury on the blackboard so stages like run_ddcr can update
+    # it (e.g. to write back actual_consensus after debate). Downstream
+    # reads pick up the latest version via `blackboard.jury` instead of
+    # the original `jury` local, which would freeze pre-debate state.
+    blackboard.jury = jury  # type: ignore[attr-defined]
     blackboard.record_trace("jury.built", n_jurors=getattr(jury, "n_jurors", None))
 
     # --- budget breach short-circuit --------------------------------
@@ -477,6 +482,10 @@ def judge(
                 )
         run_targeted_verifiers(disputed, verifiers, blackboard, ctx)
         rounds += 1
+
+    # Re-read jury from the blackboard: run_ddcr may have updated it with
+    # actual_consensus / diversity_score after debate.
+    jury = getattr(blackboard, "jury", jury)
 
     # --- aggregate + verdict head -----------------------------------
     axis_scores = aggregate(blackboard, policy)

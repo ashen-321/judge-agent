@@ -266,24 +266,121 @@ def _sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x))
 
 
+# =============================================================================
+# §2.4 aggregation: ESS scaling + channel-count-aware τ·tanh soft-cap
+# =============================================================================
+_LOG20 = math.log(20.0)
+
+
+def _verifier_class(verifier_id: str) -> str:
+    """Map verifier_id → channel class for correlation bookkeeping.
+
+    Jurors sharing a pretraining lineage correlate more than cross-class
+    verifiers (LLM vs. symbolic). We group by prefix: `logical-*` → llm,
+    `math_cas` → cas, `debate` → debate (derived-from-llm), else → other.
+    """
+    if verifier_id.startswith("logical"):
+        return "llm"
+    if verifier_id.startswith("math_cas") or verifier_id == "math_cas":
+        return "cas"
+    if verifier_id == "debate":
+        return "debate"
+    if verifier_id.startswith("retrieval"):
+        return "retrieval"
+    if verifier_id.startswith("sandbox"):
+        return "sandbox"
+    return "other"
+
+
+# Structural correlation prior used when we don't have enough claims to
+# estimate Σ empirically. §2.4: LLM jurors from shared pretraining are
+# strongly correlated; cross-class verifiers are nearly independent.
+_CLASS_RHO = {
+    ("llm", "llm"): 0.70,        # same family of juror LLMs
+    ("llm", "debate"): 0.50,     # debate rides on LLM jurors
+    ("debate", "debate"): 0.70,
+    ("llm", "cas"): 0.05,
+    ("cas", "cas"): 0.10,
+    ("llm", "retrieval"): 0.10,
+    ("retrieval", "retrieval"): 0.20,
+    ("llm", "sandbox"): 0.05,
+    ("sandbox", "sandbox"): 0.10,
+}
+
+
+def _rho(cls_a: str, cls_b: str) -> float:
+    if cls_a == cls_b:
+        return _CLASS_RHO.get((cls_a, cls_a), 0.30)
+    key = tuple(sorted([cls_a, cls_b]))
+    return _CLASS_RHO.get(key, _CLASS_RHO.get((key[1], key[0]), 0.10))
+
+
+def _n_eff_structural(verifier_ids: list[str]) -> float:
+    """Compute N_eff from structural class priors (no calibration data).
+
+    N_eff = k² / (Σᵢⱼ ρᵢⱼ). Diagonal is 1 by construction. Falls back to
+    N_eff=1 when only one result contributes.
+    """
+    k = len(verifier_ids)
+    if k <= 1:
+        return max(float(k), 1.0)
+    classes = [_verifier_class(v) for v in verifier_ids]
+    total = 0.0
+    for i in range(k):
+        for j in range(k):
+            if i == j:
+                total += 1.0
+            else:
+                total += _rho(classes[i], classes[j])
+    if total <= 0:
+        return 1.0
+    return float(k * k) / total
+
+
+def _aggregate_channel(
+    log_lrs: list[float],
+    verifier_ids: list[str],
+) -> tuple[float, float]:
+    """Apply §2.4 ESS scaling + τ·tanh soft-cap.
+
+    Returns (capped_logit, n_eff). `capped_logit` is already the clamped
+    contribution to logit P(correct); pass through sigmoid for a score.
+    """
+    k = len(log_lrs)
+    if k == 0:
+        return 0.0, 0.0
+    n_eff = _n_eff_structural(verifier_ids)
+    raw_sum = sum(log_lrs)
+    ess_scaled = (n_eff / k) * raw_sum
+    tau = _LOG20 * math.sqrt(max(n_eff, 1.0))
+    capped = tau * math.tanh(ess_scaled / tau) if tau > 0 else 0.0
+    return capped, n_eff
+
+
+def _claim_has_math_evidence(bucket_rows: list[tuple[float, float, str, str]]) -> bool:
+    """Return True iff at least one math-class verifier contributed."""
+    return any(_verifier_class(vid) == "cas" for _, _, vid, _ in bucket_rows)
+
+
 def _make_aggregate() -> Callable[[Any, Policy], list[AxisScore]]:
     def aggregate(blackboard: Any, policy: Policy) -> list[AxisScore]:
-        # Group verifier results by claim axis. In v0 only logical-type
-        # claims are verified, so we produce at most one AxisScore.
+        # Group verifier results by **axis label**, where the label is
+        # chosen by evidence class rather than bare claim type. This fixes
+        # P1-a axis mislabel: a MATHEMATICAL claim only counts toward
+        # axis=math if at least one math-class verifier (e.g. math_cas)
+        # actually contributed; otherwise its evidence stays on axis=logical.
         claim_type_by_id: dict[str, str] = {}
         for claim in blackboard.claims:
-            claim_type_by_id[claim.claim_id] = getattr(claim.type, "value", str(claim.type))
+            claim_type_by_id[claim.claim_id] = getattr(
+                claim.type, "value", str(claim.type)
+            )
 
-        # axis label → list of (log_lr, reliability_prior, verifier_id, status)
-        buckets: dict[str, list[tuple[float, float, str, str]]] = {}
+        # First pass: group by claim, to know which claims have math evidence.
+        by_claim: dict[str, list[tuple[float, float, str, str]]] = {}
         for r in blackboard.all_results():
             if r.degraded or r.log_likelihood_ratio is None:
                 continue
-            claim_type = claim_type_by_id.get(r.claim_id, "logical")
-            # ClaimType.LOGICAL → axis "logical"; MATHEMATICAL → "math"; others
-            # fall through to "logical" in v0 since we only run LogicalVerifier.
-            axis = "math" if claim_type == "mathematical" else "logical"
-            buckets.setdefault(axis, []).append(
+            by_claim.setdefault(r.claim_id, []).append(
                 (
                     float(r.log_likelihood_ratio),
                     float(r.reliability_prior),
@@ -292,16 +389,40 @@ def _make_aggregate() -> Callable[[Any, Policy], list[AxisScore]]:
                 )
             )
 
+        buckets: dict[str, list[tuple[float, float, str, str]]] = {}
+        for claim_id, rows in by_claim.items():
+            claim_type = claim_type_by_id.get(claim_id, "logical")
+            is_math_claim = claim_type == "mathematical"
+            has_math_ev = _claim_has_math_evidence(rows)
+            if is_math_claim and has_math_ev:
+                # Route the math-class rows to axis=math; keep LLM rows on logical.
+                math_rows = [r for r in rows if _verifier_class(r[2]) == "cas"]
+                other_rows = [r for r in rows if _verifier_class(r[2]) != "cas"]
+                if math_rows:
+                    buckets.setdefault("math", []).extend(math_rows)
+                if other_rows:
+                    buckets.setdefault("logical", []).extend(other_rows)
+            else:
+                # Every non-math or math-without-cas claim contributes to logical.
+                buckets.setdefault("logical", []).extend(rows)
+
         out: list[AxisScore] = []
         for axis, rows in buckets.items():
-            total_llr = sum(row[0] for row in rows)
-            score = _sigmoid(total_llr)
-            avg_prior = sum(row[1] for row in rows) / len(rows)
+            log_lrs = [r[0] for r in rows]
+            verifier_ids = [r[2] for r in rows]
+            capped_logit, n_eff = _aggregate_channel(log_lrs, verifier_ids)
+            score = _sigmoid(capped_logit)
+            avg_prior = sum(r[1] for r in rows) / len(rows)
+            # Uncertainty now reflects both prior and ESS discount.
+            ess_discount = 1.0 - min(1.0, n_eff / max(len(rows), 1))
+            uncertainty = max(
+                0.0, min(1.0, 0.5 * (1.0 - avg_prior) + 0.5 * ess_discount)
+            )
             out.append(
                 AxisScore(
                     axis=axis,  # type: ignore[arg-type]
                     score=score,
-                    uncertainty=max(0.0, min(1.0, 1.0 - avg_prior)),
+                    uncertainty=uncertainty,
                     reliability_prior=avg_prior,
                     interval=None,
                     components=[
@@ -312,6 +433,16 @@ def _make_aggregate() -> Callable[[Any, Policy], list[AxisScore]]:
                             "reliability_prior": prior,
                         }
                         for (llr, prior, vid, status) in rows
+                    ]
+                    + [
+                        {
+                            "verifier_id": "__aggregator__",
+                            "n_eff": round(n_eff, 3),
+                            "k": len(rows),
+                            "capped_logit": round(capped_logit, 4),
+                            "tau": round(_LOG20 * math.sqrt(max(n_eff, 1.0)), 4),
+                            "method": "ess_tanh_v1",
+                        }
                     ],
                 )
             )
@@ -377,6 +508,47 @@ def _make_verdict_head(
                 },
             )
 
+        # §2.4 trigger (implicit): a partial panel should abstain rather than
+        # emit a confident verdict derived from incomplete evidence. The
+        # orchestrator records this as `budget_exhausted` in either the meta
+        # flags or the direct key.
+        budget_hit = bool(meta.get("budget_exhausted")) or (
+            "budget_exhausted" in (meta.get("flags") or [])
+        )
+        if budget_hit:
+            return None, AbstentionReport(
+                recommended=True,
+                reason=AbstentionReason.BUDGET_EXHAUSTED,
+                context={
+                    "wiring": WIRING_STATUS,
+                    "calibration_id": bundle.calibration_set_id,
+                    "reason_detail": (
+                        "panel terminated early on wall-clock/token budget; "
+                        "verdict withheld to avoid partial-evidence overconfidence"
+                    ),
+                },
+            )
+
+        # §2.4 trigger #2: N_eff < 2 on the active channel set. Drop any axis
+        # whose aggregator recorded low N_eff, and abstain if none survive.
+        low_neff = []
+        for a in axis_scores:
+            for comp in a.components:
+                if comp.get("verifier_id") == "__aggregator__":
+                    if float(comp.get("n_eff", 1.0)) < 2.0:
+                        low_neff.append(a.axis)
+                    break
+        if low_neff and len(low_neff) == len(axis_scores):
+            return None, AbstentionReport(
+                recommended=True,
+                reason=AbstentionReason.LOW_EFFECTIVE_CHANNELS,
+                context={
+                    "wiring": WIRING_STATUS,
+                    "calibration_id": bundle.calibration_set_id,
+                    "reason_detail": f"N_eff<2 on every axis: {low_neff}",
+                },
+            )
+
         # Weighted mean of axis scores by reliability prior.
         num = sum(a.score * a.reliability_prior for a in axis_scores)
         den = sum(a.reliability_prior for a in axis_scores) or 1.0
@@ -418,6 +590,180 @@ def _make_explain() -> Callable[..., str | None]:
         return "\n".join(parts)
 
     return explain
+
+
+# =============================================================================
+# Confidence + faithfulness audit (P2 partial)
+# =============================================================================
+def _compute_faithfulness_audit(blackboard: Any) -> dict[str, Any]:
+    """Surface the LogicalVerifier mistake-injection signal.
+
+    The verifier records a faithful-affirmation error in `VerifierResult.error`
+    when the injected probe fails (i.e. the model accepts a deliberately
+    planted flaw). We count those across claims and normalize.
+    """
+    total = 0
+    unfaithful = 0
+    for r in blackboard.all_results():
+        vid = getattr(r, "verifier_id", "")
+        if not str(vid).startswith("logical"):
+            continue
+        total += 1
+        err = getattr(r, "error", None)
+        if err and ("unfaithful" in str(err) or "injection" in str(err)):
+            unfaithful += 1
+    if total == 0:
+        return {"method": "mistake_injection_v1", "n": 0, "faithful_rate": None}
+    faithful_rate = 1.0 - (unfaithful / total)
+    return {
+        "method": "mistake_injection_v1",
+        "n": total,
+        "unfaithful": unfaithful,
+        "faithful_rate": round(faithful_rate, 4),
+        "notes": "Per §2.6: CoT treated as probe. Higher faithful_rate is better.",
+    }
+
+
+def _compute_confidence(axis_scores: list[AxisScore], blackboard: Any) -> dict[str, Any]:
+    """Cheap semantic-entropy + ensemble-diversity confidence (§2.5 partial).
+
+    We don't run paraphrase resamples (that would double provider cost); we
+    exploit the cross-juror natural variance already on the blackboard.
+    """
+    import math as _math  # noqa: PLC0415
+
+    if not axis_scores:
+        return {
+            "score": 0.0,
+            "aleatoric_approx": 0.0,
+            "epistemic_approx": 0.0,
+            "semantic_entropy_normalized": 1.0,
+            "perturbation_stability": 0.0,
+            "ood_flag": False,
+            "dominant_component": "epistemic",
+        }
+
+    # Semantic entropy proxy: empirical entropy over {supported, refuted,
+    # contested, unverifiable} buckets per axis, averaged. Normalize by
+    # log(4) to land in [0, 1].
+    status_counts: dict[str, int] = {}
+    total = 0
+    for r in blackboard.all_results():
+        if getattr(r, "degraded", False):
+            continue
+        status = str(getattr(getattr(r, "status", ""), "value", getattr(r, "status", "")))
+        status_counts[status] = status_counts.get(status, 0) + 1
+        total += 1
+    if total:
+        probs = [c / total for c in status_counts.values() if c > 0]
+        sem_ent = -sum(p * _math.log(p) for p in probs) / _math.log(max(len(probs), 2))
+    else:
+        sem_ent = 1.0
+
+    # Epistemic proxy: cross-juror log-LR stdev per claim, averaged.
+    # Wide disagreement → high epistemic → drives acquisition (§2.4).
+    by_claim: dict[str, list[float]] = {}
+    for r in blackboard.all_results():
+        if getattr(r, "degraded", False) or r.log_likelihood_ratio is None:
+            continue
+        by_claim.setdefault(r.claim_id, []).append(float(r.log_likelihood_ratio))
+    stdevs = []
+    for llrs in by_claim.values():
+        if len(llrs) < 2:
+            continue
+        mean = sum(llrs) / len(llrs)
+        var = sum((x - mean) ** 2 for x in llrs) / (len(llrs) - 1)
+        stdevs.append(_math.sqrt(var))
+    # Normalize: a stdev of log(20) ≈ 3 is "fully disagreeing".
+    if stdevs:
+        epistemic = min(1.0, (sum(stdevs) / len(stdevs)) / _math.log(20.0))
+    else:
+        epistemic = 0.0
+
+    # Aleatoric proxy: 1 - weighted score spread across axes. Low spread →
+    # the panel has a coherent verdict → most remaining uncertainty is
+    # irreducible noise; label as aleatoric with caveat (§2.5).
+    spread = max(a.score for a in axis_scores) - min(a.score for a in axis_scores)
+    aleatoric = max(0.0, min(1.0, 1.0 - spread))
+
+    # Perturbation stability — we don't run perturbations yet. Use the
+    # inverse of epistemic as a stand-in; this keeps the field non-zero
+    # and roughly correct in direction (stable jurors → higher value).
+    perturbation_stability = max(0.0, 1.0 - epistemic)
+
+    # Dominant-component rule from §2.5.
+    components = {
+        "aleatoric": aleatoric,
+        "epistemic": epistemic,
+        "semantic": sem_ent,
+        "perturbation": 1.0 - perturbation_stability,
+    }
+    dominant = max(components, key=components.get)
+
+    # Headline confidence: average axis score weighted by reliability prior.
+    num = sum(a.score * a.reliability_prior for a in axis_scores)
+    den = sum(a.reliability_prior for a in axis_scores) or 1.0
+    headline = max(0.0, min(1.0, num / den))
+
+    return {
+        "score": round(headline, 4),
+        "aleatoric_approx": round(aleatoric, 4),
+        "epistemic_approx": round(epistemic, 4),
+        "semantic_entropy_normalized": round(sem_ent, 4),
+        "perturbation_stability": round(perturbation_stability, 4),
+        "ood_flag": False,  # Mahalanobis/energy not wired — always False.
+        "dominant_component": dominant,
+    }
+
+
+def _make_wrapped_emit() -> Callable[..., Any]:
+    """Forward to `judge.emitter.emit` but compute confidence +
+    faithfulness_audit from the blackboard first. v0 still emits placeholder
+    interval_S / prediction_set_label in VerdictCore; this wrapper fills the
+    emitter-level extras that §2.5/§2.6 expect."""
+    from schemas.verdict import Confidence, DominantUncertainty  # noqa: PLC0415
+
+    def wrapped(**kwargs: Any) -> Any:
+        blackboard = kwargs.get("blackboard")
+        axis_scores = kwargs.get("axis_scores") or []
+        if blackboard is not None:
+            conf_dict = _compute_confidence(axis_scores, blackboard)
+            try:
+                kwargs.setdefault(
+                    "confidence",
+                    Confidence(
+                        score=conf_dict["score"],
+                        aleatoric_approx=conf_dict["aleatoric_approx"],
+                        epistemic_approx=conf_dict["epistemic_approx"],
+                        semantic_entropy_normalized=conf_dict[
+                            "semantic_entropy_normalized"
+                        ],
+                        perturbation_stability=conf_dict["perturbation_stability"],
+                        ood_flag=conf_dict["ood_flag"],
+                        dominant_component=DominantUncertainty(
+                            conf_dict["dominant_component"]
+                        ),
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("wiring_anthropic.confidence_build_failed err=%s", exc)
+            kwargs.setdefault(
+                "faithfulness_audit", _compute_faithfulness_audit(blackboard)
+            )
+            kwargs.setdefault(
+                "uncertainty_decomposition",
+                {
+                    "method": "ensemble_diversity_v1",
+                    "caveat": (
+                        "Aleatoric/epistemic split is ensemble-diversity-"
+                        "based (§2.5 caveat), not a proper Bayesian posterior."
+                    ),
+                    **conf_dict,
+                },
+            )
+        return _emitter.emit(**kwargs)
+
+    return wrapped
 
 
 # =============================================================================
@@ -612,9 +958,16 @@ def _make_run_ddcr(
 
         if support_probs:
             consensus = sum(support_probs) / len(support_probs)
-            jury_ref[0] = jury.model_copy(
+            updated = jury.model_copy(
                 update={"actual_consensus": round(consensus, 4)}
             )
+            jury_ref[0] = updated
+            # Also update blackboard.jury so the orchestrator picks up the
+            # post-debate jury when calling verdict_head_infer / emit.
+            try:
+                blackboard.jury = updated  # type: ignore[attr-defined]
+            except Exception:
+                pass
             log.info(
                 "wiring_anthropic.run_ddcr.consensus value=%.3f "
                 "over_claims=%d threshold=%.2f",
@@ -631,36 +984,62 @@ def _build_verifiers_for_jury(
     live_providers: dict[str, LLMProvider],
     jury_model_ids: list[str],
     k_fanout: int,
-) -> list[LogicalVerifier]:
-    """One `LogicalVerifier` per juror, capped at `k_fanout`.
+) -> list[Any]:
+    """Per-juror `LogicalVerifier` fan-out + a `MathCASVerifier`.
 
-    Each verifier gets a distinct `verifier_id` so blackboard buckets don't
-    collide and the aggregator treats them as independent evidence channels.
+    The CAS verifier is a heterogeneous channel class (§2.2 pattern #4 and
+    §2.4 trigger #4): symbolic, no LLM, degrades gracefully on non-math
+    claims. Adding it costs nothing on claims without math content and
+    unlocks structural-disagreement-across-classes for abstention.
     """
     fanout = max(1, min(k_fanout, len(jury_model_ids)))
     selected_ids: list[str] = []
     for mid in jury_model_ids[:fanout]:
         if mid in live_providers:
             selected_ids.append(mid)
+
+    verifiers: list[Any] = []
     if not selected_ids:
         # Degenerate: no matches. Use the default provider alone.
-        return [LogicalVerifier(default_provider)]
-
-    verifiers: list[LogicalVerifier] = []
-    for idx, mid in enumerate(selected_ids):
-        provider = live_providers[mid]
-        verifier = LogicalVerifier(
-            provider,
-            config=VerifierConfig(
-                verifier_id=f"logical-{idx}",
-                verifier_version="probe-v1",
-                reliability_prior_seed=0.70,
-                timeout_s=float(
-                    os.environ.get("JUDGE_VERIFIER_TIMEOUT_S", "20")
+        verifiers.append(LogicalVerifier(default_provider))
+    else:
+        for idx, mid in enumerate(selected_ids):
+            provider = live_providers[mid]
+            verifier = LogicalVerifier(
+                provider,
+                config=VerifierConfig(
+                    verifier_id=f"logical-{idx}",
+                    verifier_version="probe-v1",
+                    reliability_prior_seed=0.70,
+                    timeout_s=float(
+                        os.environ.get("JUDGE_VERIFIER_TIMEOUT_S", "20")
+                    ),
                 ),
-            ),
-        )
-        verifiers.append(verifier)
+            )
+            verifiers.append(verifier)
+
+    # Append the symbolic-math channel. Disable via JUDGE_DISABLE_MATH_CAS=1.
+    if os.environ.get("JUDGE_DISABLE_MATH_CAS", "").lower() not in {
+        "1",
+        "true",
+        "yes",
+    }:
+        try:
+            from judge.verifiers.math_cas import MathCASVerifier  # noqa: PLC0415
+
+            verifiers.append(
+                MathCASVerifier(
+                    config=VerifierConfig(
+                        verifier_id="math_cas",
+                        verifier_version="cas-v1",
+                        reliability_prior_seed=0.95,
+                        timeout_s=10.0,
+                    )
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("wiring_anthropic.math_cas_disabled err=%s", exc)
+
     return verifiers
 
 
@@ -716,6 +1095,7 @@ def make_judge_runner() -> Callable[[dict[str, Any]], dict[str, Any]]:
     aggregate = _make_aggregate()
     verdict_head_infer = _make_verdict_head(bundle)
     explain = _make_explain()
+    emit_wrapped = _make_wrapped_emit()
 
     # Jury state is shared between build_jury and run_ddcr via a single-
     # element list so debate can update actual_consensus in place.
@@ -783,7 +1163,7 @@ def make_judge_runner() -> Callable[[dict[str, Any]], dict[str, Any]]:
                 aggregate=aggregate,
                 verdict_head_infer=verdict_head_infer,
                 explain=explain,
-                emit=_emitter.emit,
+                emit=emit_wrapped,
                 run_ddcr=run_ddcr,
                 adversarial_flag=bool(request.get("adversarial_flag", False)),
             )

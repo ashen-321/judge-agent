@@ -103,13 +103,27 @@ from the stub. Ships with:
   from `JUDGE_JURY_POOL`; `judge.debate.run_debate` (DDCR) runs on disputed
   claims and writes `jury.actual_consensus` back into the verdict.
 - **Per-juror `LogicalVerifier` fan-out.** Up to `k_verifier_fanout` (=3)
-  independent evidence channels per claim — gives the aggregator real
-  log-LR mass, so label probabilities are non-uniform.
+  independent evidence channels per claim.
+- **Symbolic math channel (v0.11).** In-process `MathCASVerifier` (SymPy)
+  appended automatically. Second channel class → unlocks §2.4 structural-
+  disagreement abstention. Disable via `JUDGE_DISABLE_MATH_CAS=1`.
+- **§2.4-compliant aggregator (v0.11).** ESS-scaled, channel-count-aware,
+  `τ·tanh` soft-capped Bayesian aggregation. Replaces the naive
+  `sigmoid(Σ log LR)` that saturated label probabilities. Each axis now
+  carries an `__aggregator__` diagnostic row with `n_eff`, `k`,
+  `capped_logit`, `tau`.
+- **Real confidence + faithfulness (v0.11).** `confidence.*` populated
+  from ensemble-diversity signals, semantic-entropy proxy, dominant-
+  component rule. `faithfulness_audit` carries the mistake-injection
+  faithful-rate.
+- **Graceful abstention (v0.11).** `budget_exhausted` and `N_eff<2` now
+  drive `abstention.reason` instead of producing confident labels on
+  partial panels.
 - **`*-latest` model-id resolver.** Entries like `claude-opus-latest` query
   `bedrock.list_foundation_models` at startup and pick the newest Opus the
-  account can invoke. `mantle-*-latest` (none pinned today) would query
-  Mantle `/v1/models` the same way. Falls back to the pinned `model_id` in
-  `providers.yaml` on any error.
+  account can invoke. `mantle-*-latest` would query Mantle `/v1/models`
+  the same way. Falls back to the pinned `model_id` in `providers.yaml`
+  on any error.
 - **Temperature/topP auto-retry.** On Bedrock's "`temperature` is deprecated
   for this model" error (seen on `claude-opus-4-7`), the provider transparently
   retries without sampling params and remembers that decision for the rest of
@@ -142,8 +156,10 @@ can distinguish a real abstention from a stub-server abstention. `judge_status`
 reports `jury_size`, `jury_intensity`, `jury_model_family_counts`,
 `jury_actual_consensus`, and `debate_enabled`.
 
-See [docs/release-notes-v0.1.md](docs/release-notes-v0.1.md) for the full
-feature inventory and behavior changes introduced in this release.
+See [docs/release-notes-v0.11.md](docs/release-notes-v0.11.md) for the
+latest release (§2.4-compliant aggregator + CAS channel + real
+confidence) and [docs/release-notes-v0.1.md](docs/release-notes-v0.1.md)
+for the initial multi-juror release.
 
 Every verdict then carries a top-level `wiring_status` (`anthropic_v0`) so
 clients can distinguish a real abstention from a stub-server abstention. The
@@ -177,7 +193,9 @@ See `scripts/doctor.py` for the full check list.
 
 ## Docs
 
-- `docs/release-notes-v0.1.md` — **latest release notes** (multi-juror
+- `docs/release-notes-v0.11.md` — **latest release notes** (§2.4
+  aggregator fix, CAS channel, confidence + faithfulness audit).
+- `docs/release-notes-v0.1.md` — initial multi-juror release (multi-juror
   debate, provider pool, `*-latest` resolver, calibration loader).
 - `docs/GETTING_STARTED.md` — walk-through from install to first verdict.
 - `docs/ACCEPTANCE.md` — performance-target proofs on canary.

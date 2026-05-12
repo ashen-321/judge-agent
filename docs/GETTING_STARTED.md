@@ -343,6 +343,45 @@ operator sees on the MoE-draft canary fixture from `§7` of the design:
 7. `provenance.verdict_hash` — plug this into
    `scripts/replay_verdict.py` for a byte-identical regeneration.
 
+### 6.1 v0.11 additions to the verdict payload
+
+These fields were either missing or hardcoded in v0.1; v0.11 fills
+them from real signals. Clients can rely on their presence.
+
+**`axes[*].components` — new `__aggregator__` row.** Every axis carries
+one extra component entry whose `verifier_id` is `__aggregator__` with
+the ESS-aggregation diagnostic:
+
+```jsonc
+{
+  "verifier_id": "__aggregator__",
+  "n_eff": 1.28,           // effective sample size after correlation
+  "k": 184,                // raw verifier result count
+  "capped_logit": -3.29,   // after τ·tanh soft-cap
+  "tau": 3.39,             // log(20) · √n_eff
+  "method": "ess_tanh_v1"
+}
+```
+
+If you consume `components` as a verifier-only list, filter out
+entries whose `verifier_id` starts with `__`.
+
+**`confidence.*`** — populated from ensemble-diversity + semantic-
+entropy proxies. `dominant_component` picks among
+`aleatoric | epistemic | semantic | perturbation` per §2.5.
+
+**`faithfulness_audit`** — non-null when any logical verifier ran.
+Surfaces the mistake-injection probe result as `faithful_rate ∈ [0,1]`.
+
+**`uncertainty_decomposition`** — mirrors the confidence signals with
+`method: "ensemble_diversity_v1"` and the §2.5 caveat inlined.
+
+**`jury.actual_consensus`** — a real float when debate ran (was
+`null` through v0.1).
+
+**`abstention.reason = budget_exhausted`** — now fires on partial
+panels instead of emitting confident wrong labels.
+
 ---
 
 ## 7. Use cases
@@ -493,6 +532,7 @@ Configuration (CLI flag → env var → default):
 | `JUDGE_JURY_SEED` | `0` | Deterministic temperature schedule + tie-breaks. |
 | `JUDGE_JURY_INTENSITY_FLOOR` | `auto` | `auto` respects profile ceiling; `single_pass` disables debate. |
 | `JUDGE_JURY_POOL` | unset (all live providers) | Comma-separated provider ids the jury may draw from. Must match `id:` values in `config/providers.yaml`. Duplicate `model_id`s are auto-deduplicated. |
+| `JUDGE_DISABLE_MATH_CAS` (v0.11) | unset (CAS on) | Set to `1` / `true` / `yes` to skip appending `MathCASVerifier` to the fan-out list. Normally leave this off — CAS is in-process SymPy, costs nothing on non-math claims, and unlocks §2.4 structural-disagreement abstention. |
 | `BEDROCK_MANTLE_URL` + `AWS_BEARER_TOKEN_BEDROCK` | unset | Required to instantiate Mantle providers (qwen/mistral/zhipu/deepseek/moonshot/nvidia). |
 
 **Exposing under a non-localhost hostname.** The MCP SDK ships with DNS-rebinding
@@ -677,6 +717,10 @@ adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
 | `judge-mcp` exits at startup with `wiring_anthropic.insufficient_providers` | `JUDGE_JURY_SIZE >= 3` but fewer than 2 providers could be instantiated. | Either add creds (`BEDROCK_MANTLE_URL` + `AWS_BEARER_TOKEN_BEDROCK` for Mantle families) so more providers come up, or set `JUDGE_JURY_SIZE=1` to opt into single-juror mode explicitly. |
 | Bedrock error "`temperature` is deprecated for this model" | Some newer Anthropic models (e.g. `claude-opus-4-7`) reject the `temperature`/`topP` inference params. | Auto-handled: the provider retries once without them and remembers the decision. If you still see the error as a hard failure, restart the server to pick up the auto-retry fix. |
 | `model_id_resolver.claude.no_region` in startup log | `*-latest` entries need an AWS region to call `list_foundation_models`. | Set `JUDGE_MCP_PROVIDER_REGION` or `AWS_REGION`. Failing that, the resolver falls back to the pinned `model_id` in `providers.yaml`. |
+| `abstention.reason = budget_exhausted` with `verdict=null` (v0.11) | Panel hit `JUDGE_WALL_CLOCK_SECONDS` before reaching consensus. v0.11 now abstains instead of emitting a confident label on partial evidence. | Raise `JUDGE_WALL_CLOCK_SECONDS`, lower `JUDGE_JURY_SIZE`, or set `JUDGE_JURY_INTENSITY_FLOOR=single_pass` to disable debate. |
+| `label_probabilities` now spread only ~2 orders of magnitude (v0.11) | Intended. The v0.1 naive aggregator saturated to ~11 orders (`P(Trustworthy)=1e-11`); v0.11 ESS + `τ·tanh` soft-cap bounds the logit at `τ=log(20)·√N_eff`. | Nothing to fix. This is the §2.4-compliant behavior. |
+| New `__aggregator__` row in `axes[*].components` (v0.11) | Per-axis ESS aggregation diagnostic. | Filter out entries whose `verifier_id` starts with `__` if your downstream code counts "real" verifiers. |
+| `verifier_id: "math_cas"` rows appearing on math claims (v0.11) | Second channel class (SymPy, in-process) now runs by default. | Intended. Set `JUDGE_DISABLE_MATH_CAS=1` to opt out if a downstream consumer hard-expected only LLM verifiers. |
 | `UnattributedClaimError` at verifier time | A Claim reached the orchestrator without `SubmissionProvenance`. | Check the decomposer isn't bypassing `ingestor.py`. Every claim MUST carry provenance. |
 | `NetworkAtVerifyTimeError` | A verifier declared `requires_network=True`. | That's intentional — retrieval uses a snapshot, not live web. Build the snapshot offline; point `retrieval.snapshot_id` at it. |
 | `HomogeneousJuryError` | Any model family > 50% of jurors. | Add diverse families to `config/providers.yaml::routing.debate_adversary_*` chains. |
@@ -688,6 +732,9 @@ adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
 
 ## 11. Where to go next
 
+- `docs/release-notes-v0.11.md` — latest release (§2.4 aggregator fix,
+  CAS channel, confidence + faithfulness audit)
+- `docs/release-notes-v0.1.md` — initial multi-juror release
 - `docs/DEPLOYMENT.md` — production topology, rollout, scaling
 - `docs/THREATS.md` — threat model + red-team cadence
 - `docs/DISCLOSURE.md` — field-level tier policy

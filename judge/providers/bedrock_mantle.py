@@ -45,7 +45,7 @@ class BedrockMantleProvider(LLMProvider):
         capabilities: tuple[Capability, ...] = (),
         cost_per_1m_in: float = 0.0,
         cost_per_1m_out: float = 0.0,
-        timeout_s: float = 30.0,
+        timeout_s: float | None = None,
     ) -> None:
         self.provider_id = provider_id
         self.model_id = model_id
@@ -54,7 +54,20 @@ class BedrockMantleProvider(LLMProvider):
         self._capabilities = set(capabilities)
         self._cost_in = cost_per_1m_in
         self._cost_out = cost_per_1m_out
+        # HTTP read timeout. Default 90s — large Mantle models (e.g. 480B
+        # MoE) routinely take 30–60s on long contexts, which would blow
+        # past the previous 30s default on every debate call.
+        if timeout_s is None:
+            env_timeout = os.environ.get("JUDGE_MANTLE_HTTP_TIMEOUT_S", "90")
+            try:
+                timeout_s = float(env_timeout)
+            except (TypeError, ValueError):
+                timeout_s = 90.0
         self._timeout = timeout_s
+        # Flipped true after the first 400 that complains about
+        # response_format / json_schema. Sticky: once the model has rejected
+        # structured-output requests we stop sending them for this provider.
+        self._drop_response_format = False
 
     def supports(self, capability: Capability) -> bool:
         return capability in self._capabilities
@@ -114,21 +127,67 @@ class BedrockMantleProvider(LLMProvider):
             "temperature": temperature,
             "top_p": top_p,
         }
-        if schema is not None:
-            body["response_format"] = {"type": "json_schema", "json_schema": schema}
+        if schema is not None and not self._drop_response_format:
+            # OpenAI-compatible `json_schema` response_format requires a
+            # wrapper with `name` / `schema` (and optional `strict`). Bare
+            # JSON-schema dicts from callers are rewrapped here so Mantle's
+            # strict shim doesn't reject them with
+            # "Invalid 'json_schema': missing field `name`".
+            if (
+                isinstance(schema, dict)
+                and "schema" in schema
+                and "name" in schema
+            ):
+                # Caller already provided the wrapped form — pass through.
+                wrapped = schema
+            else:
+                wrapped = {
+                    "name": "response",
+                    "schema": schema,
+                    "strict": False,
+                }
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": wrapped,
+            }
         if tool_registry:
             body["tools"] = tool_registry
 
+        def _send(payload_body: dict[str, Any]):
+            try:
+                return httpx.post(
+                    self._endpoint,
+                    headers=headers,
+                    content=json.dumps(payload_body),
+                    timeout=self._timeout,
+                )
+            except Exception as e:  # noqa: BLE001
+                raise ProviderError(f"mantle request failed: {e}") from e
+
         start = time.time()
-        try:
-            resp = httpx.post(
-                self._endpoint,
-                headers=headers,
-                content=json.dumps(body),
-                timeout=self._timeout,
+        resp = _send(body)
+
+        # Retry once without response_format if Mantle rejects it with a 400.
+        # Some Mantle-fronted models don't accept structured output at all;
+        # flag the provider so we stop sending response_format for this
+        # process lifetime.
+        if (
+            resp.status_code == 400
+            and "response_format" in body
+            and (
+                "response_format" in resp.text
+                or "json_schema" in resp.text
             )
-        except Exception as e:  # noqa: BLE001
-            raise ProviderError(f"mantle request failed: {e}") from e
+        ):
+            logger.warning(
+                "mantle.response_format_unsupported",
+                model_id=self.model_id,
+                body_excerpt=resp.text[:200],
+            )
+            self._drop_response_format = True
+            body.pop("response_format", None)
+            resp = _send(body)
+
         latency_ms = int((time.time() - start) * 1000)
 
         if resp.status_code == 429:

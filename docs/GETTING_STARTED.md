@@ -207,6 +207,69 @@ python -m scripts.rollout_calibration --rollback
 
 See `docs/DEPLOYMENT.md` for the full rollout procedure.
 
+### 5.1 Shortcut: the shipped `default-v0` bundle
+
+For local development or first-agent integrations you don't need to run the
+full calibration pipeline. The repo ships `calibration/default-v0/artifact.json`
+with hand-set thresholds + reliability priors. It's **unsigned** and **not
+for production judgments** (the server logs a warning on load), but it is
+enough to get non-uniform label probabilities and end-to-end abstention
+diagnostics.
+
+Pair it with the bundled `judge.wiring_anthropic` wiring:
+
+- Bedrock Anthropic + optional Mantle providers (qwen/mistral/zhipu/…).
+- **Multi-juror debate** (DDCR) across cross-family jurors — default jury
+  size is 5.
+- **Per-juror `LogicalVerifier` fan-out** so each claim gets independent
+  evidence channels.
+- **`*-latest` model-id resolver** — entries like `claude-opus-latest`
+  query Bedrock for the newest Opus at startup.
+- Heuristic verdict head (trained ordinal head + conformal CP are
+  follow-ups).
+
+```bash
+# 1. Copy the env template (auto-loaded by wiring_anthropic at factory time).
+cp env.sample .env
+
+# 2. Edit .env and set at minimum:
+#      JUDGE_MCP_PROVIDER_MODEL_ID=<Bedrock model id your account can invoke>
+#      JUDGE_MCP_PROVIDER_REGION=<region with that model enabled>
+#      JUDGE_CALIBRATION_ID=default-v0
+#      JUDGE_JURY_SIZE=5                              # or 1 for single-juror
+#      BEDROCK_MANTLE_URL + AWS_BEARER_TOKEN_BEDROCK  # to enable Mantle pool
+#      JUDGE_JURY_POOL=<curated provider ids>         # optional allowlist
+
+# 3. Point the MCP server at the production wiring and launch.
+export JUDGE_MCP_WIRE_PY=judge.wiring_anthropic:make_judge_runner
+judge-mcp --port 8085
+```
+
+Model ids are **not hardcoded** — Bedrock rotates them. Discover candidates
+with `aws bedrock list-foundation-models --region <r> --by-provider anthropic`
+or the AWS Bedrock console → *Model access*.
+
+When `JUDGE_JURY_SIZE >= 3` but fewer than 2 providers can be instantiated
+(e.g. no Mantle creds), the factory **refuses to start** — set
+`JUDGE_JURY_SIZE=1` to opt into single-juror mode explicitly. This prevents
+accidental silent downgrades.
+
+Diagnostic abstention reasons you'll see in this mode:
+
+| `abstention.reason` | Meaning |
+|---|---|
+| `calibration_missing` | `JUDGE_CALIBRATION_ID` unset or bundle not found. |
+| `low_effective_channels` | Bundle loaded, but no verifier produced a usable axis score (e.g. provider unreachable → verifier degraded). Distinct from `calibration_missing` — the server is wired, the run failed. |
+| *(none)* | Real verdict with non-uniform `label_probabilities`. |
+
+After a run, `judge_status` reports: `jury_size`, `jury_intensity`,
+`jury_model_ids`, `jury_model_family_counts`, `jury_actual_consensus`,
+`debate_enabled`, and `live_provider_ids`.
+
+The bundled wiring is v0: heuristic label head, `±0.1` placeholder
+`interval_S` (no conformal CP). Ship your own factory via
+`JUDGE_MCP_WIRE_PY` when ready.
+
 ---
 
 ## 6. Read a verdict
@@ -372,7 +435,124 @@ verdict = judge(
 )
 ```
 
-### 7.5 Auditor replay
+### 7.5 Serve over MCP (agent integration)
+
+**You have:** a skill (e.g., DOVA) or another agent that produces artifacts
+and needs a verdict over the wire.
+
+**Use:** the bundled MCP server. It exposes `judge()` over streamable HTTP
+so any MCP client — Claude Code, a custom agent, another MCP-aware service
+— can submit an artifact and receive a signed verdict without touching the
+Python API.
+
+```bash
+# Local, no auth
+python -m judge.mcp_server --port 8085
+
+# Remote-ready + bearer auth
+JUDGE_MCP_BEARER_TOKEN=$(openssl rand -hex 32) \
+python -m judge.mcp_server --host 0.0.0.0 --port 8085
+
+# After `pip install -e .`:
+judge-mcp --port 8085
+```
+
+Tools exposed by the server:
+
+| Tool | Purpose |
+|---|---|
+| `judge_evaluate(artifact, profile, artifact_type, submission_id, tenant_id, adversarial_flag)` | Run judge() on an artifact; returns the full verdict dict. |
+| `judge_replay(verdict_hash, audit_log_path)` | Thin wrapper over `scripts/replay_verdict.py`. |
+| `judge_status()` | Liveness + wiring introspection (use this to detect a mis-deployed server). |
+
+Configuration (CLI flag → env var → default):
+
+| Flag | Env var | Default |
+|---|---|---|
+| `--host` | `JUDGE_MCP_HOST` | `0.0.0.0` |
+| `--port` | `JUDGE_MCP_PORT` | `8085` |
+| `--path` | `JUDGE_MCP_PATH` | `/mcp` |
+| `--bearer-token` | `JUDGE_MCP_BEARER_TOKEN` | unset (auth off) |
+| `--wire` | `JUDGE_MCP_WIRE_PY` | `judge.wiring:make_judge_runner` |
+| `--require-production-wiring` | `JUDGE_MCP_REQUIRE_PRODUCTION_WIRING` | off |
+| `--allowed-hosts` | `JUDGE_MCP_ALLOWED_HOSTS` | unset (localhost-only) |
+| `--allowed-origins` | `JUDGE_MCP_ALLOWED_ORIGINS` | unset (localhost-only) |
+| `--disable-dns-rebinding-protection` | `JUDGE_MCP_DISABLE_DNS_REBINDING` | off |
+
+`wiring_anthropic` also honors:
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `JUDGE_CALIBRATION_ID` | unset | Bundle id to load (e.g. `default-v0`). |
+| `JUDGE_CALIBRATION_ROOT` | `./calibration` | Directory holding `<bundle_id>/artifact.json`. |
+| `JUDGE_MCP_PROVIDER_MODEL_ID` | unset (offline-stub fallback) | Bedrock model id. Not hardcoded — set in `.env`. |
+| `JUDGE_MCP_PROVIDER_REGION` | `$AWS_REGION` (else offline-stub fallback) | Bedrock region. |
+| `JUDGE_MCP_SKIP_PROVIDER_PROBE` | off | Bypass the startup Converse probe. |
+| `JUDGE_ENV_FILE` | `.env` | Path to the .env file `wiring_anthropic` loads. |
+| `JUDGE_JURY_SIZE` | `5` | Desired jurors (1..11). `>=3` with `<2` live providers → factory refuses to start. |
+| `JUDGE_JURY_SEED` | `0` | Deterministic temperature schedule + tie-breaks. |
+| `JUDGE_JURY_INTENSITY_FLOOR` | `auto` | `auto` respects profile ceiling; `single_pass` disables debate. |
+| `JUDGE_JURY_POOL` | unset (all live providers) | Comma-separated provider ids the jury may draw from. Must match `id:` values in `config/providers.yaml`. Duplicate `model_id`s are auto-deduplicated. |
+| `BEDROCK_MANTLE_URL` + `AWS_BEARER_TOKEN_BEDROCK` | unset | Required to instantiate Mantle providers (qwen/mistral/zhipu/deepseek/moonshot/nvidia). |
+
+**Exposing under a non-localhost hostname.** The MCP SDK ships with DNS-rebinding
+protection that rejects Host/Origin headers outside a built-in localhost set with
+HTTP `421 Misdirected Request`. When putting the server behind a public hostname,
+add it to the allowlist:
+
+```bash
+python -m judge.mcp_server --port 8085 \
+    --allowed-hosts "mcp1.example.com:8085,localhost:8085" \
+    --allowed-origins "https://mcp1.example.com"
+```
+
+Or disable the check entirely when behind a trusted reverse proxy:
+`--disable-dns-rebinding-protection`.
+
+**Wiring override.** The server invokes a factory returned from the
+`module:factory` path in `--wire` / `JUDGE_MCP_WIRE_PY` (same convention as
+`JUDGE_CANARY_WIRE_PY` used by `scripts/canary_eval.py`). The default
+(`judge.wiring:make_judge_runner`) is a **thin reference wiring**: no real
+verifiers, no network, and — until a calibration bundle is registered (§5) —
+every verdict returns `abstention.reason = calibration_missing` with a real
+signed `verdict_hash`.
+
+Two ways out of the stub:
+1. **Bundled `judge.wiring_anthropic`** — Bedrock Anthropic provider (offline
+   fallback if boto3 / creds are missing) + `LogicalVerifier` + heuristic
+   bundle-driven verdict head. See §5.1 for activation. Good enough to
+   unblock agent integrations; not a substitute for real calibration.
+2. **Your own factory** — any `callable(request_dict) -> verdict_dict`.
+   Expose a `describe_wiring()` in the same module and the server's
+   `judge_status` tool and startup log will pick it up automatically.
+
+The `--require-production-wiring` flag (`JUDGE_MCP_REQUIRE_PRODUCTION_WIRING=1`)
+makes the server refuse to start when the resolved wire module reports
+`wiring=thin_reference`, preventing an accidental stub deploy.
+
+**Security.** Bearer auth is off by default; when a token is configured the
+server compares with `hmac.compare_digest` and rejects non-matches with
+`401`. Pair `--host 0.0.0.0` with a bearer token or a reverse proxy before
+exposing remotely. The middleware is a forward-compatible stub — swap it
+for JWT / OAuth2 later without touching the tool handlers.
+
+**Quick client probe** (Python MCP client):
+
+```python
+import asyncio
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+async def probe():
+    async with streamablehttp_client("http://127.0.0.1:8085/mcp") as (r, w, _):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            print((await s.call_tool("judge_status", {})).content[0].text)
+
+asyncio.run(probe())
+```
+
+### 7.6 Auditor replay
 
 Given a verdict hash, regenerate it byte-identically on deterministic
 fields:
@@ -451,11 +631,52 @@ Logs: structured JSON on stdout.
 
 ---
 
+## 9.5 Doctor (comprehensive health check)
+
+Before rolling into production — or when debugging a mis-deployed server —
+run the doctor. It reports configuration, operational health, and downstream
+dependency status in a single pass:
+
+```bash
+python -m scripts.doctor                    # text, all categories
+python -m scripts.doctor --category config  # config only (config|ops|deps)
+python -m scripts.doctor --probe-network    # live TCP / AWS probes
+python -m scripts.doctor --json             # machine-readable
+```
+
+Exit codes match `scripts/canary_eval.py`: **0** all-pass, **1** any FAIL,
+**2** warnings-only. Example (fresh clone, no calibration):
+
+```
+[Configuration]
+  PASS  python.version          Python 3.11.x
+  WARN  calibration.bundle      no JUDGE_CALIBRATION_ID set; …
+        → python -m scripts.calibrate --raw … --out …
+  PASS  signing.config          backend=file; key=./.keys/signing_p256.pem
+[Operational]
+  PASS  signing.roundtrip       ECDSA-P256 sign+verify ok
+  PASS  mcp.wiring_dryrun       wire=judge.wiring:make_judge_runner dt=3ms …
+[Downstream]
+  SKIP  downstream.gemini       GOOGLE_API_KEY unset (gemini not configured)
+Summary: 12 pass, 5 warn, 0 fail, 8 skip
+```
+
+Probes that exercise live paths (signer sign+verify, audit-log chain
+verification, MCP wiring dry-run) run offline by default. `--probe-network`
+adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
+`s3.list_buckets`, and OTLP endpoint TCP probe.
+
+---
+
 ## 10. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| All verdicts are `Unverified` with `abstention.reason = calibration_missing` | No signed calibration artifact loaded. | Run `scripts/calibrate.py` then `scripts/rollout_calibration.py`. |
+| All verdicts are `Unverified` with `abstention.reason = calibration_missing` | No signed calibration artifact loaded. | Run `scripts/calibrate.py` then `scripts/rollout_calibration.py`. For a dev shortcut: `JUDGE_CALIBRATION_ID=default-v0` + `JUDGE_MCP_WIRE_PY=judge.wiring_anthropic:make_judge_runner` (§5.1). |
+| All verdicts are `Unverified` with `abstention.reason = low_effective_channels` | Calibration bundle loaded, but no verifier produced a usable axis score (usually provider unreachable → verifier degraded). | Check the server log for a provider error. With `wiring_anthropic`, confirm `JUDGE_MCP_PROVIDER_MODEL_ID` is valid for your region and AWS creds resolve. |
+| `judge-mcp` exits at startup with `wiring_anthropic.insufficient_providers` | `JUDGE_JURY_SIZE >= 3` but fewer than 2 providers could be instantiated. | Either add creds (`BEDROCK_MANTLE_URL` + `AWS_BEARER_TOKEN_BEDROCK` for Mantle families) so more providers come up, or set `JUDGE_JURY_SIZE=1` to opt into single-juror mode explicitly. |
+| Bedrock error "`temperature` is deprecated for this model" | Some newer Anthropic models (e.g. `claude-opus-4-7`) reject the `temperature`/`topP` inference params. | Auto-handled: the provider retries once without them and remembers the decision. If you still see the error as a hard failure, restart the server to pick up the auto-retry fix. |
+| `model_id_resolver.claude.no_region` in startup log | `*-latest` entries need an AWS region to call `list_foundation_models`. | Set `JUDGE_MCP_PROVIDER_REGION` or `AWS_REGION`. Failing that, the resolver falls back to the pinned `model_id` in `providers.yaml`. |
 | `UnattributedClaimError` at verifier time | A Claim reached the orchestrator without `SubmissionProvenance`. | Check the decomposer isn't bypassing `ingestor.py`. Every claim MUST carry provenance. |
 | `NetworkAtVerifyTimeError` | A verifier declared `requires_network=True`. | That's intentional — retrieval uses a snapshot, not live web. Build the snapshot offline; point `retrieval.snapshot_id` at it. |
 | `HomogeneousJuryError` | Any model family > 50% of jurors. | Add diverse families to `config/providers.yaml::routing.debate_adversary_*` chains. |

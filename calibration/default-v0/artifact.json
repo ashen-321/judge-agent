@@ -1,0 +1,24 @@
+{
+  "calibration_set_id": "default-v0",
+  "code_version": "0.1.0",
+  "thresholds": {
+    "tau_reject": 0.35,
+    "tau_accept": 0.65,
+    "gate_logical": 0.5,
+    "gate_math": 0.5,
+    "gate_risk": 0.5,
+    "sem_ent_abstain": 0.8,
+    "nli_tau_ent": 0.7
+  },
+  "reliability_priors": {
+    "peer_reviewed": 0.85,
+    "preprint": 0.65,
+    "blog": 0.40,
+    "tool_verified": 0.95,
+    "internal": 0.70
+  },
+  "ordinal_head_state": null,
+  "conformal_q_hat": null,
+  "signature_bytes": null,
+  "_note": "Hand-set thresholds for local development. Do not use for production judgments."
+}

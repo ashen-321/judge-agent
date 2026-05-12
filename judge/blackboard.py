@@ -33,9 +33,13 @@ class DegradationRecord:
 
 @dataclass
 class Blackboard:
-    """Shared workspace for one judge() invocation. Thread-unsafe on purpose —
-    the orchestrator is the only mutator, verifier results are deposited back
-    through `add_verifier_result`."""
+    """Shared workspace for one judge() invocation.
+
+    The mutation methods (`add_verifier_result`, `record_degradation`,
+    `flag`, `record_trace`) now use a lock so the orchestrator can fan
+    verifier calls out across threads. Read methods remain snapshot-
+    style (`list(...)` copies) and are safe to call concurrently.
+    """
 
     solution: Solution
     dag: ClaimDAG
@@ -44,6 +48,7 @@ class Blackboard:
     degradations: list[DegradationRecord] = field(default_factory=list)
     dissent: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
+    _lock: Any = field(default_factory=lambda: __import__("threading").Lock())
 
     # ------------------------------------------------------------------
     # Claim accessors
@@ -63,7 +68,8 @@ class Blackboard:
     # ------------------------------------------------------------------
     def add_verifier_result(self, result: VerifierResult) -> None:
         """Append a verifier result under its claim_id bucket."""
-        self.results[result.claim_id].append(result)
+        with self._lock:
+            self.results[result.claim_id].append(result)
 
     def verifier_results(self, claim_id: str) -> list[VerifierResult]:
         return list(self.results.get(claim_id, ()))
@@ -123,8 +129,9 @@ class Blackboard:
     # Degradation / flagging
     # ------------------------------------------------------------------
     def flag(self, label: str) -> None:
-        if label not in self.flags:
-            self.flags.append(label)
+        with self._lock:
+            if label not in self.flags:
+                self.flags.append(label)
 
     def record_degradation(
         self,

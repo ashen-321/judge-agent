@@ -71,6 +71,7 @@ class Budget:
     token_budget: int = 250_000
     wall_clock_seconds: float | None = None
     tokens_used: int = 0
+    started_at: float | None = None  # set on first exhausted() call
 
     @property
     def hard_token_cap(self) -> int:
@@ -80,7 +81,20 @@ class Budget:
         self.tokens_used += max(0, int(n))
 
     def exhausted(self) -> bool:
-        return self.tokens_used >= self.hard_token_cap
+        # Lazy wall-clock start: first call seeds started_at so the hard
+        # token cap is reported even before the first LLM call completes.
+        import time as _time  # noqa: PLC0415
+
+        if self.started_at is None:
+            self.started_at = _time.monotonic()
+        if self.tokens_used >= self.hard_token_cap:
+            return True
+        if (
+            self.wall_clock_seconds is not None
+            and _time.monotonic() - self.started_at >= self.wall_clock_seconds
+        ):
+            return True
+        return False
 
 
 @dataclass
@@ -96,6 +110,8 @@ class Policy:
     novelty_weight: float = 0.1
     allow_network: bool = False
     disclosure_tier: str = "operator"  # submitter | operator | auditor
+    max_jurors: int = 11
+    k_verifier_fanout: int = 3
 
 
 @dataclass
@@ -220,22 +236,102 @@ def _run_verifier_safe(
     ctx.budget.add_tokens(result.cost_tokens)
 
 
+def _fanout(
+    claims: list[Claim],
+    verifiers: list[_VerifierLike],
+    blackboard: Blackboard,
+    ctx: Context,
+) -> None:
+    """Run the full (claim × verifier) cartesian in parallel.
+
+    Design §4.5 — the verifier panel is embarrassingly parallel per claim
+    AND per verifier, because every verifier is idempotent and deposits
+    into a thread-safe `Blackboard`. We cap concurrency at
+    `JUDGE_VERIFIER_PARALLELISM` (default 16) to stay polite to remote
+    providers.
+    """
+    if not claims or not verifiers:
+        return
+    import os as _os  # noqa: PLC0415
+    import time as _time  # noqa: PLC0415
+    from concurrent.futures import (  # noqa: PLC0415
+        ThreadPoolExecutor,
+        wait,
+        FIRST_COMPLETED,
+    )
+
+    max_workers_env = _os.environ.get("JUDGE_VERIFIER_PARALLELISM", "16")
+    try:
+        max_workers = max(1, int(max_workers_env))
+    except (TypeError, ValueError):
+        max_workers = 16
+    total = len(claims) * len(verifiers)
+    max_workers = min(max_workers, total)
+
+    # Translate the budget's remaining wall-clock into a deadline for this
+    # batch. If the budget has no wall clock, we still cap each wait at
+    # 5s so a single stuck provider can't hang the whole panel.
+    deadline: float | None = None
+    wc = getattr(ctx.budget, "wall_clock_seconds", None)
+    started = getattr(ctx.budget, "started_at", None)
+    if wc is not None and started is not None:
+        deadline = started + wc
+
+    pool = ThreadPoolExecutor(max_workers=max_workers)
+    try:
+        futs: list = []
+        for claim in claims:
+            for verifier in verifiers:
+                if ctx.budget.exhausted():
+                    blackboard.flag("budget_exhausted")
+                    break
+                futs.append(
+                    pool.submit(_run_verifier_safe, verifier, claim, blackboard, ctx)
+                )
+            if ctx.budget.exhausted():
+                break
+
+        pending = set(futs)
+        while pending:
+            if deadline is not None:
+                remaining = deadline - _time.monotonic()
+                if remaining <= 0:
+                    blackboard.flag("budget_exhausted")
+                    break
+            else:
+                remaining = 5.0
+            done, pending = wait(
+                pending, timeout=remaining, return_when=FIRST_COMPLETED
+            )
+            for f in done:
+                try:
+                    f.result()
+                except Exception:  # noqa: BLE001
+                    pass
+            if ctx.budget.exhausted():
+                blackboard.flag("budget_exhausted")
+                break
+        # Cancel anything still outstanding; best-effort (Python threads
+        # can't be interrupted, but future cancellation prevents queued
+        # tasks from running).
+        for f in pending:
+            f.cancel()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def run_parallel_verifiers(
     verifiers: list[_VerifierLike], blackboard: Blackboard, ctx: Context
 ) -> None:
     """Design §4.5: verifier panel is embarrassingly parallel by claim.
 
-    v1 runs sequentially — the interface preserves parallelism semantics
-    (each verifier.run is independent and idempotent). A threadpool/asyncio
-    wrapper can be added later without changing callers.
+    Claims AND per-claim verifiers run concurrently via a thread pool —
+    critical when N-juror `LogicalVerifier` fan-out multiplies every
+    claim's work by N. Concurrency capped at
+    `JUDGE_VERIFIER_PARALLELISM` (default 16).
     """
     blackboard.record_trace("verifiers.panel.start", n_verifiers=len(verifiers))
-    for claim in blackboard.claims:
-        for verifier in verifiers:
-            if ctx.budget.exhausted():
-                blackboard.flag("budget_exhausted")
-                return
-            _run_verifier_safe(verifier, claim, blackboard, ctx)
+    _fanout(list(blackboard.claims), verifiers, blackboard, ctx)
     blackboard.record_trace("verifiers.panel.end")
 
 
@@ -246,12 +342,7 @@ def run_targeted_verifiers(
     ctx: Context,
 ) -> None:
     """Only re-run verifiers on still-contested claims (design §4.2)."""
-    for claim in disputed:
-        for verifier in verifiers:
-            if ctx.budget.exhausted():
-                blackboard.flag("budget_exhausted")
-                return
-            _run_verifier_safe(verifier, claim, blackboard, ctx)
+    _fanout(disputed, verifiers, blackboard, ctx)
 
 
 # =============================================================================

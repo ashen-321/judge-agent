@@ -61,8 +61,125 @@ v1 ships Stages 1–5 of design §9 end-to-end. Profiles `quick_screen`,
 6. No network at verify time.
 7. Hash-chained signed verdicts (KMS-backed ECDSA-P256).
 
+## MCP server
+
+Expose the judge over streamable HTTP so external clients (Claude Code skills
+like DOVA, research / web-search MCPs, other agents) can submit artifacts and
+receive signed verdicts:
+
+```bash
+python -m judge.mcp_server --port 8085
+# or, after `pip install -e .`:
+judge-mcp --port 8085
+```
+
+Tools: `judge_evaluate`, `judge_replay`, `judge_status`.
+
+| Flag | Env var | Default | Purpose |
+|---|---|---|---|
+| `--host` | `JUDGE_MCP_HOST` | `0.0.0.0` | Bind address |
+| `--port` | `JUDGE_MCP_PORT` | `8085` | Bind port |
+| `--path` | `JUDGE_MCP_PATH` | `/mcp` | MCP endpoint path |
+| `--bearer-token` | `JUDGE_MCP_BEARER_TOKEN` | unset | Require `Authorization: Bearer <token>` when set |
+| `--wire` | `JUDGE_MCP_WIRE_PY` | `judge.wiring:make_judge_runner` | Swap the judge pipeline factory without touching server code. `judge.wiring_anthropic:make_judge_runner` is the bundled production-ish wiring (Bedrock Anthropic + `LogicalVerifier`). |
+| `--require-production-wiring` | `JUDGE_MCP_REQUIRE_PRODUCTION_WIRING` | off | Refuse to start if the wire module reports `wiring=thin_reference`. |
+| `--allowed-hosts` | `JUDGE_MCP_ALLOWED_HOSTS` | unset (localhost only) | Comma-separated Host header allowlist. Required when exposing under a non-localhost hostname (e.g. `mcp1.example.com:8085,localhost:8085`) — the MCP SDK's DNS-rebinding protection rejects unknown hosts with 421 otherwise. |
+| `--allowed-origins` | `JUDGE_MCP_ALLOWED_ORIGINS` | unset (localhost only) | Comma-separated Origin header allowlist. |
+| `--disable-dns-rebinding-protection` | `JUDGE_MCP_DISABLE_DNS_REBINDING` | off | Turn Host/Origin validation off entirely. Only safe behind a trusted reverse proxy. |
+
+Without a calibration bundle (the default for a fresh clone) the server emits
+verdicts with `abstention.reason = calibration_missing`. Install production
+wiring by setting `JUDGE_MCP_WIRE_PY` to your own factory (same convention as
+`JUDGE_CANARY_WIRE_PY`). Pair `--host 0.0.0.0` with a bearer token or a
+reverse proxy before exposing remotely.
+
+**Bundled production wiring** (`judge.wiring_anthropic`). One-command upgrade
+from the stub. Ships with:
+
+- **Multi-family provider pool.** Bedrock Anthropic + Bedrock Mantle
+  (qwen / mistral / zhipu / deepseek / moonshot / nvidia) instantiated from
+  `config/providers.yaml` at startup.
+- **Multi-juror debate.** N independent jurors (default 5) drawn cross-family
+  from `JUDGE_JURY_POOL`; `judge.debate.run_debate` (DDCR) runs on disputed
+  claims and writes `jury.actual_consensus` back into the verdict.
+- **Per-juror `LogicalVerifier` fan-out.** Up to `k_verifier_fanout` (=3)
+  independent evidence channels per claim — gives the aggregator real
+  log-LR mass, so label probabilities are non-uniform.
+- **`*-latest` model-id resolver.** Entries like `claude-opus-latest` query
+  `bedrock.list_foundation_models` at startup and pick the newest Opus the
+  account can invoke. `mantle-*-latest` (none pinned today) would query
+  Mantle `/v1/models` the same way. Falls back to the pinned `model_id` in
+  `providers.yaml` on any error.
+- **Temperature/topP auto-retry.** On Bedrock's "`temperature` is deprecated
+  for this model" error (seen on `claude-opus-4-7`), the provider transparently
+  retries without sampling params and remembers that decision for the rest of
+  the process.
+- **Heuristic verdict head** (still v0). Trained ordinal head + conformal CP
+  are explicit follow-ups.
+
+Activate:
+
+```bash
+cp env.sample .env
+# edit .env to set at minimum:
+#   JUDGE_MCP_PROVIDER_MODEL_ID=<a Bedrock model id your account can invoke>
+#   JUDGE_MCP_PROVIDER_REGION=<region with model access>
+#   JUDGE_CALIBRATION_ID=default-v0
+#   JUDGE_JURY_SIZE=5                               # 1 for single-juror mode
+#   BEDROCK_MANTLE_URL + AWS_BEARER_TOKEN_BEDROCK   # to enable Mantle providers
+#   JUDGE_JURY_POOL=claude-opus-latest,mantle-qwen3-coder,mantle-mistral-large-3,mantle-glm-5,mantle-deepseek-v3,mantle-kimi-k2,mantle-nemotron-super
+
+export JUDGE_MCP_WIRE_PY=judge.wiring_anthropic:make_judge_runner
+judge-mcp --port 8085
+```
+
+When `JUDGE_JURY_SIZE >= 3` but fewer than 2 providers successfully instantiate,
+the factory refuses to start — set `JUDGE_JURY_SIZE=1` to opt into single-juror
+mode explicitly.
+
+Every verdict then carries a top-level `wiring_status=anthropic_v0` so clients
+can distinguish a real abstention from a stub-server abstention. `judge_status`
+reports `jury_size`, `jury_intensity`, `jury_model_family_counts`,
+`jury_actual_consensus`, and `debate_enabled`.
+
+See [docs/release-notes-v0.1.md](docs/release-notes-v0.1.md) for the full
+feature inventory and behavior changes introduced in this release.
+
+Every verdict then carries a top-level `wiring_status` (`anthropic_v0`) so
+clients can distinguish a real abstention from a stub-server abstention. The
+trained ordinal head, conformal CP intervals, and additional verifiers remain
+follow-ups — see `judge/wiring_anthropic.py` for in-module notes.
+
+## Doctor (health check)
+
+Comprehensive pre-flight diagnostic. Reports configuration, operational
+health, and downstream-dependency status in one pass:
+
+```bash
+# Human-readable report (text, colored when TTY)
+python -m scripts.doctor
+
+# Machine-readable for CI / agents
+python -m scripts.doctor --json
+
+# Focus one category
+python -m scripts.doctor --category config   # or ops | deps
+
+# Escalate presence checks to live TCP / AWS probes
+python -m scripts.doctor --probe-network
+```
+
+Exit codes: `0` all-pass, `1` any FAIL, `2` warnings-only. Checks cover
+profile/providers/disclosure YAMLs, calibration bundle, signing key
+round-trip, audit-log hash-chain, MCP wiring dry-run, Prometheus port,
+Bedrock Mantle/Runtime, Gemini, OpenAI-compat families, KMS, OTLP, and S3.
+See `scripts/doctor.py` for the full check list.
+
 ## Docs
 
+- `docs/release-notes-v0.1.md` — **latest release notes** (multi-juror
+  debate, provider pool, `*-latest` resolver, calibration loader).
+- `docs/GETTING_STARTED.md` — walk-through from install to first verdict.
 - `docs/ACCEPTANCE.md` — performance-target proofs on canary.
 - `docs/DEPLOYMENT.md` — topology, scaling, rollout.
 - `docs/THREATS.md` — threat model.

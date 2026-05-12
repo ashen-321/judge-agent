@@ -82,6 +82,10 @@ class BedrockRuntimeProvider(LLMProvider):
             _INVOKE_PATHS.get(family, "converse") if invoke_path == "auto" else invoke_path
         )
         self._client_cache = None  # lazy
+        # Flipped true after the first ValidationException about deprecated
+        # `temperature` / `topP` (e.g. claude-opus-4-7). Sticky — once the
+        # model has rejected them we don't send them again for this provider.
+        self._drop_sampling_params = False
 
     # ---------------------------------------------------------------- capabilities
 
@@ -95,8 +99,8 @@ class BedrockRuntimeProvider(LLMProvider):
         messages: list[Message],
         *,
         schema: dict[str, Any] | None = None,
-        temperature: float = 0.0,
-        top_p: float = 1.0,
+        temperature: float | None = 0.0,
+        top_p: float | None = 1.0,
         max_tokens: int = 4096,
         tool_registry: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
@@ -122,35 +126,58 @@ class BedrockRuntimeProvider(LLMProvider):
         messages: list[Message],
         *,
         schema: dict[str, Any] | None = None,
-        temperature: float = 0.0,
-        top_p: float = 1.0,
+        temperature: float | None = 0.0,
+        top_p: float | None = 1.0,
         max_tokens: int = 4096,
         tool_registry: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> Completion:
         client = self._client()
         start = time.time()
-        try:
+
+        # Some newer Anthropic models on Bedrock (e.g. claude-opus-4-7)
+        # reject `temperature` / `topP`. We retry once without them on a
+        # "deprecated" ValidationException and remember the verdict.
+        effective_temp = None if self._drop_sampling_params else temperature
+        effective_top_p = None if self._drop_sampling_params else top_p
+
+        def _call(temp, tp):
             if self._path == "converse":
-                text, tokens_in, tokens_out, stop_reason, raw = self._converse(
+                return self._converse(
                     client,
                     messages,
-                    temperature=temperature,
-                    top_p=top_p,
+                    temperature=temp,
+                    top_p=tp,
                     max_tokens=max_tokens,
                     tool_registry=tool_registry,
                 )
-            else:
-                text, tokens_in, tokens_out, stop_reason, raw = self._invoke_model(
-                    client,
-                    messages,
-                    temperature=temperature,
-                    top_p=top_p,
-                    max_tokens=max_tokens,
-                    schema=schema,
-                )
+            return self._invoke_model(
+                client,
+                messages,
+                temperature=temp,
+                top_p=tp,
+                max_tokens=max_tokens,
+                schema=schema,
+            )
+
+        try:
+            text, tokens_in, tokens_out, stop_reason, raw = _call(
+                effective_temp, effective_top_p
+            )
         except Exception as e:  # noqa: BLE001
-            self._raise_for_bedrock_error(e)
+            msg = str(e)
+            if (
+                not self._drop_sampling_params
+                and "deprecated" in msg
+                and ("temperature" in msg or "topP" in msg or "top_p" in msg)
+            ):
+                self._drop_sampling_params = True
+                try:
+                    text, tokens_in, tokens_out, stop_reason, raw = _call(None, None)
+                except Exception as e2:  # noqa: BLE001
+                    self._raise_for_bedrock_error(e2)
+            else:
+                self._raise_for_bedrock_error(e)
         latency_ms = int((time.time() - start) * 1000)
         return Completion(
             text=text,
@@ -222,8 +249,8 @@ class BedrockRuntimeProvider(LLMProvider):
         client,  # noqa: ANN001
         messages: list[Message],
         *,
-        temperature: float,
-        top_p: float,
+        temperature: float | None,
+        top_p: float | None,
         max_tokens: int,
         tool_registry: list[dict[str, Any]] | None,
     ) -> tuple[str, int, int, str, dict[str, Any]]:
@@ -236,14 +263,15 @@ class BedrockRuntimeProvider(LLMProvider):
             conv_messages.append(
                 {"role": m.role, "content": [{"text": m.content}]}
             )
+        inference_config: dict[str, Any] = {"maxTokens": max_tokens}
+        if temperature is not None:
+            inference_config["temperature"] = temperature
+        if top_p is not None:
+            inference_config["topP"] = top_p
         kwargs: dict[str, Any] = {
             "modelId": self.model_id,
             "messages": conv_messages,
-            "inferenceConfig": {
-                "maxTokens": max_tokens,
-                "temperature": temperature,
-                "topP": top_p,
-            },
+            "inferenceConfig": inference_config,
         }
         if system_blocks:
             kwargs["system"] = system_blocks

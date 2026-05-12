@@ -22,18 +22,6 @@ registry:
   # =========================================================================
 
   # --- qwen (largest MoE on Mantle) ---
-  - id: mantle-qwen3-coder
-    provider: bedrock_mantle
-    model_id: qwen.qwen3-coder-480b-a35b-instruct
-    family: qwen
-    capabilities: [json_mode, tools, long_context]
-    capability_rank: 1
-    rpm_limit: 200
-    tpm_limit: 2_000_000
-    cost_per_1m_in: 0.50
-    cost_per_1m_out: 2.00
-    drift_canary_prompt_id: canonical_v1
-
   - id: mantle-qwen3-235b
     provider: bedrock_mantle
     model_id: qwen.qwen3-235b-a22b-2507
@@ -44,6 +32,18 @@ registry:
     tpm_limit: 2_000_000
     cost_per_1m_in: 0.30
     cost_per_1m_out: 1.20
+    drift_canary_prompt_id: canonical_v1
+
+  - id: mantle-qwen3-coder
+    provider: bedrock_mantle
+    model_id: qwen.qwen3-coder-480b-a35b-instruct
+    family: qwen
+    capabilities: [json_mode, tools, long_context]
+    capability_rank: 1
+    rpm_limit: 200
+    tpm_limit: 2_000_000
+    cost_per_1m_in: 0.50
+    cost_per_1m_out: 2.00
     drift_canary_prompt_id: canonical_v1
 
   # --- mistral (675B — largest dense on Mantle) ---
@@ -143,7 +143,7 @@ registry:
   # --- anthropic (Claude — only via Bedrock Runtime) ---
   - id: claude-opus-latest
     provider: bedrock_runtime
-    model_id: us.anthropic.claude-opus-4-7-v1:0
+    model_id: us.anthropic.claude-opus-4-7
     family: anthropic
     capabilities: [json_mode, tools, long_context]
     capability_rank: 1
@@ -155,7 +155,7 @@ registry:
 
   - id: claude-sonnet-latest
     provider: bedrock_runtime
-    model_id: us.anthropic.claude-sonnet-4-6-v1:0
+    model_id: us.anthropic.claude-sonnet-4-6
     family: anthropic
     capabilities: [json_mode, tools, long_context]
     capability_rank: 2
@@ -167,7 +167,7 @@ registry:
 
   - id: claude-haiku-latest
     provider: bedrock_runtime
-    model_id: us.anthropic.claude-haiku-4-5-v1:0
+    model_id: us.anthropic.claude-haiku-4-5-20251001-v1:0
     family: anthropic
     capabilities: [json_mode, tools]
     capability_rank: 3
@@ -182,7 +182,7 @@ registry:
   # =========================================================================
   - id: gemini-3-pro
     provider: gemini
-    model_id: gemini-3.0-pro
+    model_id: gemini-3.0-pro-disabled
     family: google
     capabilities: [json_mode, tools, long_context]
     capability_rank: 1
@@ -194,7 +194,7 @@ registry:
 
   - id: gemini-3-flash
     provider: gemini
-    model_id: gemini-3.0-flash
+    model_id: gemini-3.0-flash-disabled
     family: google
     capabilities: [json_mode, tools, long_context]
     capability_rank: 2

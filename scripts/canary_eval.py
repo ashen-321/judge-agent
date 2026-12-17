@@ -1,21 +1,21 @@
-"""Canary evaluation — release gate for stage promotion.
+"""Canary evaluation — release gate.
 
 Exit codes:
-  0  -> PASS. Stage may promote; CI may merge.
+  0  -> PASS. Release may promote; CI may merge.
   1  -> FAIL. Invariant breach or performance-target regression. Block merge.
   2  -> SETUP_ERROR. Fixtures missing / judge() not importable. Fix infra.
 
 The script:
   1. Loads canary fixtures from ``tests/canary/fixtures/*.json``.
   2. Runs ``judge()`` over each fixture (mocked providers; hermetic).
-  3. Checks §A.5 (ordinal head invariants), §B.9 (DS fit invariants when
-     active), and §C.9 (semantic-entropy invariants) per verdict.
-  4. Checks PERFORMANCE TARGETS (per-profile p50/p95 and planted-flaw recall
+  3. Checks A.5 (ordinal head invariants), B.9 (DS fit invariants when
+     active), and C.9 (semantic-entropy invariants) per verdict (see
+     docs/ACCEPTANCE.md).
+  4. Checks performance targets (per-profile p50/p95 and planted-flaw recall
      for fixtures labelled as adversarial).
   5. Reports a compact pass/fail per invariant class and returns exit code.
 
-CI uses this as the Stage-N gate — attestation is insufficient (v5 WORKING
-PROTOCOL G4).
+CI uses this as the release gate — attestation alone is insufficient.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class CanaryReport:
 
 
 def _check_agreement_invariant(verdict: dict[str, Any]) -> tuple[bool, str]:
-    """§A.5 invariant 5 / §5.1b: |p_ord_top - sigma(S_lambda)| <= threshold."""
+    """A.5 agreement invariant: |p_ord_top - sigma(S_lambda)| <= threshold."""
     inv = ((verdict.get("verdict") or {}).get("agreement_invariant")) or {}
     if not inv:
         return True, "not_reported"
@@ -67,7 +67,7 @@ def _check_agreement_invariant(verdict: dict[str, Any]) -> tuple[bool, str]:
 
 
 def _check_probs_proper(verdict: dict[str, Any]) -> tuple[bool, str]:
-    """§A.5 invariant 2: Probabilities sum to ~1."""
+    """A.5 invariant 2: Probabilities sum to ~1."""
     vcore = verdict.get("verdict") or {}
     probs = vcore.get("label_probabilities") or {}
     if not probs:
@@ -92,7 +92,7 @@ def _check_coverage_present(verdict: dict[str, Any]) -> tuple[bool, str]:
 
 
 def _check_abstention_enum(verdict: dict[str, Any]) -> tuple[bool, str]:
-    """§TRANSPARENCY EXTENSIONS: abstention.reason must be from the closed enum."""
+    """abstention.reason must be from the closed enum."""
     closed = {
         "rejection_band_posterior",
         "low_effective_channels",
@@ -114,7 +114,7 @@ def _check_abstention_enum(verdict: dict[str, Any]) -> tuple[bool, str]:
 
 
 def _check_sem_ent_bounds(verdict: dict[str, Any]) -> tuple[bool, str]:
-    """§C.9: semantic_entropy_normalized in [0, 1]."""
+    """C.9: semantic_entropy_normalized in [0, 1]."""
     conf = verdict.get("confidence") or {}
     sen = conf.get("semantic_entropy_normalized")
     if sen is None:

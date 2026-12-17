@@ -13,17 +13,17 @@ Slow burn: >10%/1d AND >10%/3d on a given profile.
 ## Diagnose
 
 ```bash
+# /metrics is served by the MCP server (add the bearer header if auth is on).
+# judge_latency_error_budget_burn_* is registered but not recorded yet
+# (docs/GETTING_STARTED.md §9); judge_verifier_latency_seconds is.
 # Which profile is burning?
-curl -s localhost:9464/metrics | grep judge_latency_error_budget_burn
+curl -s localhost:8085/metrics | grep judge_latency_error_budget_burn
 
 # Which verifier dominates p95?
-curl -s localhost:9464/metrics | grep verifier_latency | sort
+curl -s localhost:8085/metrics | grep judge_verifier_latency_seconds | sort
 
-# Is a provider backing up (fallback-chain hits)?
-curl -s localhost:9464/metrics | grep provider_router_fallback_count
-
-# Any open circuit breakers?
-curl -s localhost:9464/metrics | grep provider_circuit_breaker_open
+# Any open verifier circuit breakers? (logged as `circuit_breaker_open`)
+grep circuit_breaker_open /var/log/judge/*.log | tail
 
 # Recent verdicts for the affected profile
 tail -n 100 /var/log/judge/audit.jsonl | jq -r 'select(.verdict.profile=="<profile>") | [.elapsed_ms, .verifiers_tripped] | @tsv'
@@ -37,7 +37,7 @@ tail -n 100 /var/log/judge/audit.jsonl | jq -r 'select(.verdict.profile=="<profi
 2. **Verifier regression.** Identify via per-verifier p95 histogram;
    roll back the verifier version using the last green tag.
 3. **Budget pressure from debate escalation.** Check
-   `judge_debate_rounds_histogram`; if DDCR is over-firing, tighten the
+   `jury.intensity` / debate transcripts in recent verdicts; if DDCR is over-firing, tighten the
    dispute-band threshold in the calibration artifact (requires
    `scripts/rollout_calibration.py`).
 4. **Autoscaler lag.** Scale up the judge deployment manually via the

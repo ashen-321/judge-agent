@@ -12,6 +12,8 @@ Defaults
 * path      : /mcp
 * auth      : off (bearer-token middleware mounted but no-op unless a token
               is configured — see `JUDGE_MCP_BEARER_TOKEN`)
+* metrics   : GET /metrics on the same host/port (Prometheus text format,
+              behind the same bearer auth)
 
 Wiring
 ------
@@ -42,7 +44,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 log = logging.getLogger("judge.mcp_server")
 
@@ -137,6 +139,16 @@ def build_mcp(
     if transport_security is not None:
         kwargs["transport_security"] = transport_security
     mcp = FastMCP("judge-agent", **kwargs)
+
+    @mcp.custom_route("/metrics", methods=["GET"])
+    async def metrics(request: Request) -> Response:
+        """Prometheus exposition of judge.observability.metrics.get_metrics()."""
+        from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+        from judge.observability.metrics import get_metrics
+
+        body = generate_latest(get_metrics()._registry)
+        return Response(body, media_type=CONTENT_TYPE_LATEST)
 
     @mcp.tool()
     def judge_evaluate(

@@ -1,6 +1,6 @@
 """Security subsystem: KMS-backed signing, PII/secret redaction.
 
-v5 §TRUST: signing keys live in KMS (AWS or local file backend for dev).
+Signing keys live in KMS (AWS or local file backend for dev).
 Rotation 90 days; old keys verify-only for 2 rotation windows. The emitter
 is the ONLY caller of signing.VerdictSigner.
 """

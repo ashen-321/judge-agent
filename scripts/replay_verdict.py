@@ -1,6 +1,6 @@
 """Regenerate a verdict from its hash — hermetic replay harness.
 
-Contract (v5 §TRACEABILITY EXTENSIONS):
+Contract:
   - Pulls the pinned calibration artifact, retrieval snapshot, provider
     response cache, and code_version from the original verdict's provenance.
   - Re-runs judge() in replay mode (provider calls served from cache).

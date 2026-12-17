@@ -50,3 +50,26 @@ def test_accepts_correct_token():
     resp = client.get("/", headers={"Authorization": "Bearer s3cret"})
     assert resp.status_code == 200
     assert resp.text == "ok"
+
+
+def _metrics_app(token: str | None):
+    from judge.mcp_server import build_mcp
+
+    mcp = build_mcp(lambda req: {}, bearer_auth_enabled=token is not None)
+    app = mcp.streamable_http_app()
+    app.add_middleware(BearerAuthMiddleware, token=token)
+    return app
+
+
+def test_metrics_route_serves_prometheus_text():
+    resp = TestClient(_metrics_app(None)).get("/metrics")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/plain")
+    assert "judge_verdict_latency_seconds" in resp.text
+
+
+def test_metrics_route_respects_bearer_auth():
+    client = TestClient(_metrics_app("s3cret"))
+    assert client.get("/metrics").status_code == 401
+    ok = client.get("/metrics", headers={"Authorization": "Bearer s3cret"})
+    assert ok.status_code == 200

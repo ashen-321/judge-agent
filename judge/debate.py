@@ -1,6 +1,6 @@
 """DDCR — Debate over Decomposed Claims with Retrieval.
 
-Design §2.2: on disputed claims, run two diverse model families in
+On disputed claims, run two diverse model families in
 pre-registered adversarial roles, feeding retrieval-grounded rebuttals to a
 judge model. The number of rounds comes from `Jury.intensity`:
     single_pass        → 0 rounds (no debate)
@@ -8,7 +8,7 @@ judge model. The number of rounds comes from `Jury.intensity`:
     N_round_DDCR(N)    → N rounds
 
 Only CONTESTED claims (or SUPPORTED/REFUTED with near-zero log-LR) are sent
-to debate — §4.2 `while not convergence(blackboard, policy)` loop.
+to debate — the orchestrator's `while not convergence(blackboard, policy)` loop.
 
 We do NOT re-implement the claim graph here; we operate on a list of claims
 and a `LLMProvider` factory producing the adversarial agents. The orchestrator

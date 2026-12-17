@@ -304,5 +304,5 @@ Integration test with a flawed artifact:
 ## Credits
 
 Behavioral guidelines adapted from project-level `CLAUDE.md`. Pipeline
-architecture per `judge_agent_design_4.md` (v0.4) and
-`judge_agent_deplyoy_4.md` (v5 deploy spec).
+architecture per the internal design (v0.4) and deploy (v5) specs. None
+of these files are included in this repository.

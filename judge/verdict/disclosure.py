@@ -1,4 +1,4 @@
-"""Per-tier disclosure redactor (deploy §TRUST Disclosure policy).
+"""Per-tier disclosure redactor (see docs/DISCLOSURE.md).
 
 Reads `config/disclosure.yaml` and (optionally) `config/disclosure.<tenant>.yaml`.
 The base spec lists the VISIBLE paths per tier; the redactor zero-fills

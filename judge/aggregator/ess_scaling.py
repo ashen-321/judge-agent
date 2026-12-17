@@ -1,4 +1,4 @@
-"""Effective-sample-size scaling aggregator (design §2.4).
+"""Effective-sample-size scaling aggregator (correlation-aware ESS).
 
 Implements the default aggregator:
 
@@ -79,8 +79,8 @@ def _effective_sample_size(sigma: np.ndarray) -> float:
     if k == 0:
         return 0.0
     mean_rho = float(sigma.sum()) / (k * k)
-    # mean_rho == 1/k*sigma_ij/k = (1/k^2) sum_ij; the spec writes the
-    # same quantity as (1/k) sum_ij / k.
+    # mean_rho == 1/k*sigma_ij/k = (1/k^2) sum_ij; equivalently written
+    # as (1/k) sum_ij / k.
     denom = max(mean_rho, 1e-9)
     return 1.0 / denom
 
@@ -97,7 +97,7 @@ def aggregate_logits(
     prior_correct: float,
     params: EssParams | None = None,
 ) -> AggregationResult:
-    """Apply ESS-scaling + softcap (§2.4).
+    """Apply ESS-scaling + softcap.
 
     Parameters
     ----------

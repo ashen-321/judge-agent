@@ -72,3 +72,25 @@ def test_cli_json_output_parses():
     assert "checks" in payload and "summary" in payload
     assert payload["probe_network"] is False
     assert all(c["category"] == "config" for c in payload["checks"])
+
+
+def test_calibration_check_uses_loader_root(monkeypatch, tmp_path):
+    """doctor reads $JUDGE_CALIBRATION_ROOT/<id>/artifact.json like the loader."""
+    from pathlib import Path
+
+    from scripts.doctor import _c_calibration_bundle
+
+    repo_cal = Path(__file__).resolve().parents[2] / "calibration"
+    monkeypatch.setenv("JUDGE_CALIBRATION_ROOT", str(repo_cal))
+    monkeypatch.setenv("JUDGE_CALIBRATION_ID", "default-v0")
+    status, detail, _ = _c_calibration_bundle()
+    assert status == WARN and "unsigned" in detail  # found, but dev-only
+
+    monkeypatch.setenv("JUDGE_CALIBRATION_ROOT", str(tmp_path))
+    status, detail, _ = _c_calibration_bundle()
+    assert status == FAIL and "artifact.json" in detail
+
+    (tmp_path / "default-v0").mkdir()
+    (tmp_path / "default-v0" / "artifact.json").write_text('{"calibration_set_id": "x"}')
+    status, detail, _ = _c_calibration_bundle()
+    assert status == FAIL and "invalid" in detail

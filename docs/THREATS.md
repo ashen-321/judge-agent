@@ -1,8 +1,8 @@
-# Threat Model (v5)
+# Threat Model
 
-Per `judge_agent_deplyoy_4.md §TRUST`. Quarterly refresh cadence tracked
-in `tasks/todo.md`. Red-team owner: **Safety Research Lead** (see
-calibration_data_plan.md §2).
+Threats to the judge's trust model, with mitigations and monitoring
+signals. Refreshed quarterly (see "Refresh log" below). Red-team owner:
+**Safety Research Lead**.
 
 ## Methodology
 
@@ -131,7 +131,7 @@ mitigation, residual risk, monitoring signal.
 
 ## Red-team process
 
-- Owner: Safety Research Lead (see §2 of `calibration_data_plan.md`).
+- Owner: Safety Research Lead.
 - Cadence: quarterly refresh; break items are triaged within 1 week.
 - Break-rate is a production metric; release-gated trend.
 - Successful attacks become `tests/adversarial/` fixtures within 2 weeks.

@@ -1,7 +1,6 @@
 """Blackboard: shared claim / evidence / score / dissent state for one judge() run.
 
-See design §4.1 (component diagram) and §4.2 (pseudocode) — the blackboard is
-the mutable workspace that the ingestor writes, verifiers append to, debate
+The blackboard is the mutable workspace that the ingestor writes, verifiers append to, debate
 reads/writes, and the aggregator / emitter read from. It is NOT persisted
 across judge() invocations.
 """
@@ -23,7 +22,7 @@ from schemas import (
 
 @dataclass
 class DegradationRecord:
-    """Recorded when a verifier trips a circuit breaker (§4.5, core-behavior §5)."""
+    """Recorded when a verifier trips a circuit breaker (degrade, never fail)."""
 
     verifier_id: str
     claim_id: str | None

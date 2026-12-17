@@ -123,9 +123,12 @@ Run the unit + integration suite. Everything must pass offline:
 python -m pytest -q
 ```
 
-Expected: **315 passed, 2 skipped** (the two skips are `bench/live_latency`
-which runs in staging only, and the `hypothesis` property test if that
-dev extra is unavailable).
+Expected: **393 passed, 1 skipped** with the `dev` extra installed (the
+skip is `bench/live_latency`, which runs in staging only; the `hypothesis`
+property test is also skipped if that dev extra is unavailable). Run it
+without live cloud credentials in the environment: with real Bedrock
+credentials, the `*-latest` model-id resolver makes live calls and
+`test_provider_factory.py::test_bedrock_runtime_builds` can fail.
 
 Smoke-check the scripts:
 
@@ -145,7 +148,7 @@ The repo ships 5 canary fixtures under `tests/canary/fixtures/`. The
 simplest end-to-end exercise is to evaluate them:
 
 ```bash
-python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --report report.json
+python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --report canary_report.json
 echo "exit: $?"    # 0 = PASS, 1 = FAIL, 2 = SETUP ERROR
 ```
 
@@ -156,7 +159,7 @@ bundle. If any fixture fails, exit is `1`.
 Inspect the generated report:
 
 ```bash
-cat report.json | jq '.'
+cat canary_report.json | jq '.'
 ```
 
 ---
@@ -170,42 +173,62 @@ Without it, the judge emits `abstention.reason = calibration_missing`.
 For local dev you can bootstrap with synthetic items:
 
 ```bash
-mkdir -p config/calibration/raw
+mkdir -p calibration/raw
 # Place JSONL files, one labeled example per line. Schema lives in
 # judge/calibration/trainer.py::CalibrationItem.
-# Minimum: 300 items per profile for M1 (unblocks Stage 4 code).
-# Production target: 2,000 per profile.
+# The trainer enforces no minimum size, but small sets give unstable
+# thresholds; the Dawid-Skene aggregator is only fit with >= 5,000 items.
 ```
 
 Kick off the pipeline:
 
 ```bash
 python -m scripts.calibrate \
-    --raw config/calibration/raw \
-    --out config/calibration \
-    --profile standard_research
+    --raw calibration/raw \
+    --out calibration \
+    --nli-revision <pinned-nli-revision>
 ```
 
-On success you get `config/calibration/<calibration_set_id>/` holding
-`ordinal_head.pt`, `thresholds.yaml`, `conformal_quantiles.npz`,
-`priors.yaml`, `metadata.json`, and a KMS signature. Release-gate
-invariants (§A.5 / §B.9 / §C.9) are checked; any failure refuses the
-promotion.
+`--out` is the calibration root, i.e. `$JUDGE_CALIBRATION_ROOT` (default
+`./calibration`). On success the script writes
+`<out>/<calibration_set_id>/artifact.json`, the layout the runtime loader
+(`judge/calibration/loader.py`, used by `judge.wiring_anthropic`) reads:
+the canonical JSON of the fitted artifact plus its signature
+(`signature_bytes` as hex, `signing_key_id`, `signed_at`). The file KMS
+signing keys live under `<out>/keys/`. It then prints a JSON report with
+the `calibration_set_id`, bundle SHA-256 and release-gate stats. The
+A.5 / B.9 / C.9 release-gate invariants (see `docs/ACCEPTANCE.md`) are
+checked; a failure raises `CalibrationInvariantError` and no artifact is
+written (the `keys/` dir may already have been created). `--nli-revision`
+is needed in practice: gate C.9.4 rejects an artifact with an empty NLI
+revision. There is no `--profile` flag; calibration does not depend on
+the profile.
 
-Wire the new artifact into production via the ONLY supported swap path:
+Load the result with `JUDGE_CALIBRATION_ID=<calibration_set_id>`, or
+promote it with the rollout CLI below.
+
+`scripts/rollout_calibration.py` is intended as the only supported swap
+path (15-minute canary soak, previous id kept hot for 48h, one-line
+rollback):
 
 ```bash
 python -m scripts.rollout_calibration --new <calibration_set_id>
-```
-
-The rollout runs a 15-minute canary soak + 7-day shadow-mode coverage
-check before activating. Rollback is a one-line flip:
-
-```bash
 python -m scripts.rollout_calibration --rollback
 ```
 
-See `docs/DEPLOYMENT.md` for the full rollout procedure.
+`--new` loads `$JUDGE_CALIBRATION_ROOT/<id>/artifact.json` (override with
+`--root`), verifies its signature against the file KMS keys in
+`<root>/keys/` (`--keys`), and calls `judge.calibration.rollout.rollout()`.
+Unsigned (e.g. `default-v0`) or tampered artifacts are rejected with
+`SignatureMismatchError`. On promotion it records `active_id`, `prev_id`
+and `hot_retention_until` in `<root>/rollout_state.json`; `--rollback`
+swaps back to `prev_id` while it is still within hot retention. Exit code
+is 0 on success, 1 on rejection. Limits: the CLI does not run a canary
+slice (the soak step checks zero invariants, so run
+`scripts/canary_eval.py` as the canary gate), only the file KMS backend is
+supported for verification, and neither path changes a running server.
+Set `JUDGE_CALIBRATION_ID` to the reported id and reload. See
+`docs/DEPLOYMENT.md`.
 
 ### 5.1 Shortcut: the shipped `default-v0` bundle
 
@@ -276,7 +299,7 @@ The bundled wiring is v0: heuristic label head, `±0.1` placeholder
 
 A verdict is a JSON document per `docs/DISCLOSURE.md`. Three tiers
 (submitter / operator / auditor) see different slices. Here's what an
-operator sees on the MoE-draft canary fixture from `§7` of the design:
+operator sees for an example MoE research draft:
 
 ```jsonc
 {
@@ -335,8 +358,8 @@ operator sees on the MoE-draft canary fixture from `§7` of the design:
    set at the configured α.
 3. `verdict.interval_S` — conformal interval on the continuous
    aggregate. Wider means lower confidence.
-4. `confidence.dominant_component` — which kind of uncertainty dominates.
-   Determines the escalation (see §7.1 below).
+4. `confidence.dominant_component` — which kind of uncertainty dominates
+   (see `docs/GLOSSARY.md`).
 5. `rationale.load_bearing_claims` — the evidence the verdict hinges on.
    All prose is rendered FROM these; never authored over them.
 6. `remediation` — what to change to raise the label.
@@ -368,13 +391,14 @@ entries whose `verifier_id` starts with `__`.
 
 **`confidence.*`** — populated from ensemble-diversity + semantic-
 entropy proxies. `dominant_component` picks among
-`aleatoric | epistemic | semantic | perturbation` per §2.5.
+`aleatoric | epistemic | semantic | perturbation`.
 
 **`faithfulness_audit`** — non-null when any logical verifier ran.
 Surfaces the mistake-injection probe result as `faithful_rate ∈ [0,1]`.
 
 **`uncertainty_decomposition`** — mirrors the confidence signals with
-`method: "ensemble_diversity_v1"` and the §2.5 caveat inlined.
+`method: "ensemble_diversity_v1"` and an inline caveat that the
+ensemble-diversity split is not a proper Bayesian posterior.
 
 **`jury.actual_consensus`** — a real float when debate ran (was
 `null` through v0.1).
@@ -393,8 +417,8 @@ need checking.
 
 **Use:** `profile=standard_research`; enable `retrieval`, `math_cas`,
 `logical`, `novelty` verifiers. The prior-art hunter is the star of
-this show — it catches near-miss citations (e.g., the §7 example:
-Shazeer 2017 `CV²` loss mis-attributed to Fedus 2021 Switch).
+this show — it catches near-miss citations (e.g. Shazeer 2017's `CV²`
+load-balancing loss mis-attributed to Fedus 2021 Switch).
 
 ```python
 from judge.orchestrator import judge
@@ -441,8 +465,9 @@ verdict = judge(
 
 ### 7.3 Safety-critical / policy argument (feature-flagged in v1)
 
-Enable `safety_critical` in `config/default.yaml::enabled_profiles` once
-Stage-5 exit is met. This profile raises `n_jurors` to 11, `DDCR(3)`,
+Enable `safety_critical` in `config/default.yaml::enabled_profiles` (and
+set `enabled: true` in `config/profiles/safety_critical.yaml`) once it has
+been validated for your deployment. This profile raises `n_jurors` to 11, `DDCR(3)`,
 consensus 0.85, and widens α to 0.05.
 
 ### 7.4 Batch / pipeline integration
@@ -455,7 +480,7 @@ byte. Safe to put behind any retryable queue.
 from judge.orchestrator import judge
 from judge.memory import VerdictMemory
 
-memory = VerdictMemory.open(".state/verdicts.jsonl")
+memory = VerdictMemory(path=".state/verdicts.jsonl")
 verdict = judge(
     raw_artifact=open("artifact.md").read(),
     artifact_type=ArtifactType.PROSE,
@@ -532,7 +557,7 @@ Configuration (CLI flag → env var → default):
 | `JUDGE_JURY_SEED` | `0` | Deterministic temperature schedule + tie-breaks. |
 | `JUDGE_JURY_INTENSITY_FLOOR` | `auto` | `auto` respects profile ceiling; `single_pass` disables debate. |
 | `JUDGE_JURY_POOL` | unset (all live providers) | Comma-separated provider ids the jury may draw from. Must match `id:` values in `config/providers.yaml`. Duplicate `model_id`s are auto-deduplicated. |
-| `JUDGE_DISABLE_MATH_CAS` (v0.11) | unset (CAS on) | Set to `1` / `true` / `yes` to skip appending `MathCASVerifier` to the fan-out list. Normally leave this off — CAS is in-process SymPy, costs nothing on non-math claims, and unlocks §2.4 structural-disagreement abstention. |
+| `JUDGE_DISABLE_MATH_CAS` (v0.11) | unset (CAS on) | Set to `1` / `true` / `yes` to skip appending `MathCASVerifier` to the fan-out list. Normally leave this off — CAS is in-process SymPy, costs nothing on non-math claims, and enables the structural-disagreement abstention (disagreement across channel classes). |
 | `BEDROCK_MANTLE_URL` + `AWS_BEARER_TOKEN_BEDROCK` | unset | Required to instantiate Mantle providers (qwen/mistral/zhipu/deepseek/moonshot/nvidia). |
 
 **Exposing under a non-localhost hostname.** The MCP SDK ships with DNS-rebinding
@@ -553,9 +578,8 @@ Or disable the check entirely when behind a trusted reverse proxy:
 `module:factory` path in `--wire` / `JUDGE_MCP_WIRE_PY` (same convention as
 `JUDGE_CANARY_WIRE_PY` used by `scripts/canary_eval.py`). The default
 (`judge.wiring:make_judge_runner`) is a **thin reference wiring**: no real
-verifiers, no network, and — until a calibration bundle is registered (§5) —
-every verdict returns `abstention.reason = calibration_missing` with a real
-signed `verdict_hash`.
+verifiers, no network, and no calibration loader, so every verdict returns `abstention.reason = calibration_missing` with a real
+`verdict_hash` (unsigned: the bundled wirings pass no signer to the emitter).
 
 Two ways out of the stub:
 1. **Bundled `judge.wiring_anthropic`** — Bedrock Anthropic provider (offline
@@ -619,21 +643,36 @@ Three checks an auditor runs:
 
 ### 8.1 Signature
 
-```python
-from judge.security.signing import VerdictSigner
-from judge.emitter import canonical_bytes_for
+Only applies when the verdict was emitted with a signer (the bundled
+`judge.wiring` / `judge.wiring_anthropic` factories do not pass one, and
+there is no env or config switch that turns signing on for them:
+`JUDGE_SIGNING_BACKEND` / `JUDGE_SIGNING_KEY_PATH` are read only by
+`scripts/doctor.py`). To sign, use your own factory that passes
+`signer=VerdictSigner(...)` to `judge.emitter.emit()`. Passing
+`audit_log=` needs an adapter: `emit()` calls `audit_log.append(verdict)`
+with the `Verdict` model, while `AuditLog.append()` takes a dict and
+computes its own chain hash.
+The signature covers the canonical bytes `judge.emitter` hashed before
+disclosure redaction, i.e. the unredacted verdict with `provenance.verdict_hash` / `provenance.signature` blanked:
 
-signer = VerdictSigner.from_env()
-ok = signer.verify(canonical_bytes_for(verdict), verdict.provenance.signature)
+```python
+from judge.emitter import _canonical_bytes, _hashable_payload
+from judge.security.kms import FileKMSBackend
+from judge.security.signing import VerdictSigner
+
+signer = VerdictSigner(kms_backend=FileKMSBackend("<kms-key-dir>"))
+canonical = _canonical_bytes(_hashable_payload(verdict))
+ok = signer.verify(canonical, verdict.provenance.signature)
 assert ok, "signature does not verify"
 ```
 
 ### 8.2 Hash chain
 
 ```python
-from judge.observability.audit_log import JSONLAuditLog
-log = JSONLAuditLog(".state/audit.jsonl")
-assert log.verify_chain(), "audit log chain is broken"
+from judge.observability.audit_log import AuditLog, JSONLAuditLog
+log = AuditLog(JSONLAuditLog(".state/audit.jsonl"))
+ok, n_checked, first_bad = log.verify_chain()
+assert ok, f"audit log chain is broken at {first_bad}"
 ```
 
 ### 8.3 Replay
@@ -647,24 +686,39 @@ echo $?   # 0 on byte-identical deterministic regeneration
 
 ## 9. Observability
 
-Prometheus text exposition is on `:${PROMETHEUS_PORT}`:
+Prometheus metrics are registered in `judge/observability/metrics.py`
+(`prometheus_client`). The MCP server serves them at `GET /metrics` on its
+own host and port (behind the same bearer auth as `/mcp` when a token is
+set). `PROMETHEUS_PORT` is not read by any code.
 
 ```bash
-curl -s localhost:9464/metrics | grep judge_
+curl -s localhost:8085/metrics | grep judge_
+# with bearer auth: add -H "Authorization: Bearer $JUDGE_MCP_BEARER_TOKEN"
 ```
 
-Key signals (full list in `docs/runbooks/`):
+`judge.orchestrator.judge()` records, per profile (`policy_id`):
+`judge_verdict_latency_seconds`, `judge_verdict_emitted_total`
+(`abstained="True"|"False"`), `judge_axis_score`,
+`judge_jury_agreement_rate` (when the jury reports a consensus), and per
+verifier `judge_verifier_latency_seconds`,
+`judge_verifier_invocations_total` and `judge_verifier_errors_total`.
+Idempotent cache hits are not recorded. The cost, tenant-cap, canary,
+conformal, shadow-ACI, drift and SLO burn-rate metrics are registered but
+nothing records them yet, so the alerts built on them stay silent.
+
+Key signals (alert rules in `config/alerts/`, one runbook per alert in
+`docs/runbooks/`):
 
 | Metric | Meaning |
 |---|---|
-| `judge_verdict_wall_clock_seconds{profile}` | p50/p95 per profile — drives latency SLO alerts |
-| `judge_verdict_cost_usd{profile}` | per-verdict $ — drives cost-cap alerts |
-| `judge_canary_ece_debiased` | release-gate ECE |
-| `judge_shadow_aci_coverage` | 7-day drift trigger |
-| `judge_abstention_reason_count{reason}` | where the judge gives up |
-| `judge_provider_drift_distance{model_id}` | canonical-prompt drift |
-| `judge_verifier_circuit_breaker_open{verifier}` | when a verifier is degraded |
-| `judge_jury_model_family_counts{family}` | family diversity audit |
+| `judge_verdict_latency_seconds{profile}` | p50/p95 per profile — drives latency SLO alerts |
+| `judge_verdict_cost_usd{profile,tenant_id}` | per-verdict $ — drives cost-cap alerts (not recorded yet) |
+| `judge_canary_ece_debiased` | release-gate ECE (not recorded yet) |
+| `judge_shadow_aci_coverage` | 7-day drift trigger (not recorded yet) |
+| `judge_verdict_emitted_total{profile,label,abstained}` | verdict / abstention counts |
+| `judge_provider_drift_distance{model_id,provider}` | canonical-prompt drift (not recorded yet) |
+| `judge_verifier_errors_total{verifier_id,error_class,profile}` | when a verifier is degraded |
+| `judge_jury_agreement_rate{profile}` | jury agreement on the final label |
 
 Traces: OTLP endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT`.
 Logs: structured JSON on stdout.
@@ -701,6 +755,10 @@ Exit codes match `scripts/canary_eval.py`: **0** all-pass, **1** any FAIL,
 Summary: 12 pass, 5 warn, 0 fail, 8 skip
 ```
 
+`calibration.bundle` loads `$JUDGE_CALIBRATION_ROOT/<id>/artifact.json`
+(default `./calibration`) with the runtime loader: FAIL if missing or
+invalid, WARN if unsigned (e.g. `default-v0`), PASS if signed.
+
 Probes that exercise live paths (signer sign+verify, audit-log chain
 verification, MCP wiring dry-run) run offline by default. `--probe-network`
 adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
@@ -712,19 +770,19 @@ adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| All verdicts are `Unverified` with `abstention.reason = calibration_missing` | No signed calibration artifact loaded. | Run `scripts/calibrate.py` then `scripts/rollout_calibration.py`. For a dev shortcut: `JUDGE_CALIBRATION_ID=default-v0` + `JUDGE_MCP_WIRE_PY=judge.wiring_anthropic:make_judge_runner` (§5.1). |
+| All verdicts are `Unverified` with `abstention.reason = calibration_missing` | No calibration artifact loaded. | Place a bundle at `$JUDGE_CALIBRATION_ROOT/<id>/artifact.json` and set `JUDGE_CALIBRATION_ID` (see §5). For a dev shortcut: `JUDGE_CALIBRATION_ID=default-v0` + `JUDGE_MCP_WIRE_PY=judge.wiring_anthropic:make_judge_runner` (§5.1). |
 | All verdicts are `Unverified` with `abstention.reason = low_effective_channels` | Calibration bundle loaded, but no verifier produced a usable axis score (usually provider unreachable → verifier degraded). | Check the server log for a provider error. With `wiring_anthropic`, confirm `JUDGE_MCP_PROVIDER_MODEL_ID` is valid for your region and AWS creds resolve. |
 | `judge-mcp` exits at startup with `wiring_anthropic.insufficient_providers` | `JUDGE_JURY_SIZE >= 3` but fewer than 2 providers could be instantiated. | Either add creds (`BEDROCK_MANTLE_URL` + `AWS_BEARER_TOKEN_BEDROCK` for Mantle families) so more providers come up, or set `JUDGE_JURY_SIZE=1` to opt into single-juror mode explicitly. |
 | Bedrock error "`temperature` is deprecated for this model" | Some newer Anthropic models (e.g. `claude-opus-4-7`) reject the `temperature`/`topP` inference params. | Auto-handled: the provider retries once without them and remembers the decision. If you still see the error as a hard failure, restart the server to pick up the auto-retry fix. |
 | `model_id_resolver.claude.no_region` in startup log | `*-latest` entries need an AWS region to call `list_foundation_models`. | Set `JUDGE_MCP_PROVIDER_REGION` or `AWS_REGION`. Failing that, the resolver falls back to the pinned `model_id` in `providers.yaml`. |
 | `abstention.reason = budget_exhausted` with `verdict=null` (v0.11) | Panel hit `JUDGE_WALL_CLOCK_SECONDS` before reaching consensus. v0.11 now abstains instead of emitting a confident label on partial evidence. | Raise `JUDGE_WALL_CLOCK_SECONDS`, lower `JUDGE_JURY_SIZE`, or set `JUDGE_JURY_INTENSITY_FLOOR=single_pass` to disable debate. |
-| `label_probabilities` now spread only ~2 orders of magnitude (v0.11) | Intended. The v0.1 naive aggregator saturated to ~11 orders (`P(Trustworthy)=1e-11`); v0.11 ESS + `τ·tanh` soft-cap bounds the logit at `τ=log(20)·√N_eff`. | Nothing to fix. This is the §2.4-compliant behavior. |
+| `label_probabilities` now spread only ~2 orders of magnitude (v0.11) | Intended. The v0.1 naive aggregator saturated to ~11 orders (`P(Trustworthy)=1e-11`); v0.11 ESS + `τ·tanh` soft-cap bounds the logit at `τ=log(20)·√N_eff`. | Nothing to fix. This is the intended correlation-aware aggregation. |
 | New `__aggregator__` row in `axes[*].components` (v0.11) | Per-axis ESS aggregation diagnostic. | Filter out entries whose `verifier_id` starts with `__` if your downstream code counts "real" verifiers. |
 | `verifier_id: "math_cas"` rows appearing on math claims (v0.11) | Second channel class (SymPy, in-process) now runs by default. | Intended. Set `JUDGE_DISABLE_MATH_CAS=1` to opt out if a downstream consumer hard-expected only LLM verifiers. |
 | `UnattributedClaimError` at verifier time | A Claim reached the orchestrator without `SubmissionProvenance`. | Check the decomposer isn't bypassing `ingestor.py`. Every claim MUST carry provenance. |
 | `NetworkAtVerifyTimeError` | A verifier declared `requires_network=True`. | That's intentional — retrieval uses a snapshot, not live web. Build the snapshot offline; point `retrieval.snapshot_id` at it. |
 | `HomogeneousJuryError` | Any model family > 50% of jurors. | Add diverse families to `config/providers.yaml::routing.debate_adversary_*` chains. |
-| `SignatureMismatchError` on calibration load | Signing key rotated past the 2-window retention. | Re-run `scripts/calibrate.py` to produce a new signed artifact, then `scripts/rollout_calibration.py --new <id>`. |
+| `SignatureMismatchError` during calibration rollout (`judge/calibration/rollout.py`) | Artifact signature did not verify, e.g. signing key rotated past the 2-window retention. | Re-run `scripts/calibrate.py` to produce a freshly signed artifact. |
 | p95 latency regressing | See `docs/runbooks/latency_slo_breach.md`. | Rotate out the slow provider via `config/providers.yaml::routing`. |
 | Runaway cost on a single verdict | Per-verdict token cap = 2× profile SLO. | Already hard-stopped with `abstention.reason = budget_exhausted`; check the runbook. |
 
@@ -732,7 +790,7 @@ adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
 
 ## 11. Where to go next
 
-- `docs/release-notes-v0.11.md` — latest release (§2.4 aggregator fix,
+- `docs/release-notes-v0.11.md` — latest release (ESS aggregator fix,
   CAS channel, confidence + faithfulness audit)
 - `docs/release-notes-v0.1.md` — initial multi-juror release
 - `docs/DEPLOYMENT.md` — production topology, rollout, scaling
@@ -741,10 +799,6 @@ adds: Bedrock Mantle TCP probe, `sts.get_caller_identity`, `kms.describe_key`,
 - `docs/ACCEPTANCE.md` — PERFORMANCE TARGETS proof surface
 - `docs/GLOSSARY.md` — uncertainty terms
 - `docs/runbooks/` — one per alert; symptom → diagnose → mitigate
-- `tasks/calibration_data_plan.md` — blocking deliverable before Stage 4
-
-For deeper reference: `judge_agent_design_4.md` (v0.4 design doc) and
-`judge_agent_deplyoy_4.md` (v5 deploy spec) are the source of truth.
 
 ---
 

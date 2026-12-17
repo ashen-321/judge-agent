@@ -1,4 +1,4 @@
-"""Solution artifact (judge §4.3 data contract)."""
+"""Solution artifact data contract."""
 from __future__ import annotations
 
 from enum import Enum

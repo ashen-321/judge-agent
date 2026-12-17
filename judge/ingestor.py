@@ -1,6 +1,6 @@
 """Ingestor: canonicalize/sanitize the submission and stamp provenance.
 
-Responsibilities (v5 §TRUST, design §4.2 step 1):
+Responsibilities (first step of the judge() loop; see docs/THREATS.md):
   - Canonicalize the raw artifact text (NFC unicode, LF line endings, trim).
   - Compute origin_hash = SHA-256 over the raw bytes (pre-redaction).
   - Compute a redacted artifact_hash over the canonical form used downstream.

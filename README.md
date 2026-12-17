@@ -1,7 +1,11 @@
-# Judge Agent (v0.5, v5-deploy)
+# Judge Agent
 
-Production-grade judge that appraises open-ended LLM-agent outputs on the
-four properties and eight axes defined in `judge_agent_design_4.md` (v0.4).
+Production-grade judge that appraises open-ended LLM-agent outputs. Each
+verdict scores eight axes (`logical`, `math`, `grounding`, `novelty`,
+`feasibility`, `fragility`, `reproducibility`, `risk`) and assigns one of
+four labels (`Likely_Flawed`, `Unverified`, `Conditionally_Trustworthy`,
+`Trustworthy`), or abstains with a reason from a closed set. Schemas live
+in `schemas/`.
 
 **Deployable** here means: an on-call engineer can run it, an auditor can
 replay a verdict, a compliance reviewer can trace a decision end-to-end,
@@ -9,46 +13,62 @@ and a cost owner can cap runaway spend.
 
 ## Layout
 
-See `judge_agent_deplyoy_4.md` §REPO LAYOUT. Everything under `/path/to/judge-agent/`.
+- `judge/` — pipeline (orchestrator, decomposer, jury, debate, emitter),
+  plus `aggregator/`, `calibration/`, `providers/`, `verifiers/`,
+  `verdict/`, `uncertainty/`, `security/`, `observability/`.
+- `schemas/` — Pydantic models for claims, evidence, jury, provenance,
+  solutions, and verdicts.
+- `config/` — `default.yaml`, `providers.yaml`, `disclosure.yaml`,
+  `profiles/`, `alerts/`, `abstention_templates/`.
+- `calibration/` — calibration bundles (`default-v0` ships with the repo).
+- `scripts/` — operational CLIs (calibrate, rollout, replay, canary, doctor, …).
+- `tests/` — unit, integration, canary, adversarial, replay, bench.
+- `docs/` — guides, runbooks, release notes.
 
 ## Install
 
 ```bash
 uv pip install -e .[dev]
 # or: pip install -e .[dev]
+
+# verify the install (offline)
+python -m pytest -q
 ```
 
-## Run a single verdict (dev)
+## Run the canary fixtures (dev)
 
 ```bash
 cp env.sample .env
-export JUDGE_CALIBRATION_ID=cal-bootstrap-v0
-python -m judge.orchestrator --profile standard_research --artifact examples/artifact.json
+python -m scripts.canary_eval --fixtures tests/canary/fixtures/ --report canary_report.json
 ```
 
 ## Calibrate
 
 ```bash
-python scripts/calibrate.py --raw config/calibration/raw/ --out config/calibration/
+python -m scripts.calibrate --raw <dir-of-labeled-jsonl>/ --out calibration/ \
+    --nli-revision <pinned-nli-revision>
+# writes calibration/<calibration_set_id>/artifact.json (the loader's layout)
 ```
 
 ## Roll out a new calibration artifact (blue/green, no pod restart)
 
 ```bash
-python scripts/rollout_calibration.py --new cal-2026-q3 --canary-window 15m
+python -m scripts.rollout_calibration --new <calibration_set_id> --canary-window 15m
+# revert: python -m scripts.rollout_calibration --rollback
+# then set JUDGE_CALIBRATION_ID to the reported active_id and reload
 ```
 
 ## Replay a verdict
 
 ```bash
-python scripts/replay_verdict.py <verdict_hash>
+python -m scripts.replay_verdict <verdict_hash>
 ```
 
-## Stages
+## Profiles
 
-v1 ships Stages 1–5 of design §9 end-to-end. Profiles `quick_screen`,
-`standard_research`, `engineering` are enabled; `math_proof` and
-`safety_critical` are feature-flagged and gated on Stage-5 exit.
+Profiles live in `config/profiles/`. `quick_screen`, `standard_research`,
+and `engineering` are enabled; `math_proof` and `safety_critical` are
+feature-flagged off (`enabled: false`).
 
 ## Invariants (non-negotiable)
 
@@ -63,12 +83,13 @@ v1 ships Stages 1–5 of design §9 end-to-end. Profiles `quick_screen`,
 
 ## MCP server
 
-Expose the judge over streamable HTTP so external clients (Claude Code skills
-like DOVA, research / web-search MCPs, other agents) can submit artifacts and
-receive signed verdicts:
+Expose the judge over streamable HTTP so external clients (Claude Code skills,
+other MCP servers, other agents) can submit artifacts and receive signed
+verdicts:
 
 ```bash
 python -m judge.mcp_server --port 8085
+# or: python -m judge --port 8085
 # or, after `pip install -e .`:
 judge-mcp --port 8085
 ```
@@ -85,11 +106,12 @@ Tools: `judge_evaluate`, `judge_replay`, `judge_status`.
 | `--require-production-wiring` | `JUDGE_MCP_REQUIRE_PRODUCTION_WIRING` | off | Refuse to start if the wire module reports `wiring=thin_reference`. |
 | `--allowed-hosts` | `JUDGE_MCP_ALLOWED_HOSTS` | unset (localhost only) | Comma-separated Host header allowlist. Required when exposing under a non-localhost hostname (e.g. `mcp1.example.com:8085,localhost:8085`) — the MCP SDK's DNS-rebinding protection rejects unknown hosts with 421 otherwise. |
 | `--allowed-origins` | `JUDGE_MCP_ALLOWED_ORIGINS` | unset (localhost only) | Comma-separated Origin header allowlist. |
+| `--log-level` | `JUDGE_MCP_LOG_LEVEL` | `info` | uvicorn log level (`debug`/`info`/`warning`/`error`). |
 | `--disable-dns-rebinding-protection` | `JUDGE_MCP_DISABLE_DNS_REBINDING` | off | Turn Host/Origin validation off entirely. Only safe behind a trusted reverse proxy. |
 
-Without a calibration bundle (the default for a fresh clone) the server emits
-verdicts with `abstention.reason = calibration_missing`. Install production
-wiring by setting `JUDGE_MCP_WIRE_PY` to your own factory (same convention as
+The default wiring (`judge.wiring`) is a thin reference stub: it runs no
+verifiers and emits verdicts with `abstention.reason = calibration_missing`.
+Install production wiring by setting `JUDGE_MCP_WIRE_PY` to your own factory (same convention as
 `JUDGE_CANARY_WIRE_PY`). Pair `--host 0.0.0.0` with a bearer token or a
 reverse proxy before exposing remotely.
 
@@ -105,9 +127,9 @@ from the stub. Ships with:
 - **Per-juror `LogicalVerifier` fan-out.** Up to `k_verifier_fanout` (=3)
   independent evidence channels per claim.
 - **Symbolic math channel (v0.11).** In-process `MathCASVerifier` (SymPy)
-  appended automatically. Second channel class → unlocks §2.4 structural-
-  disagreement abstention. Disable via `JUDGE_DISABLE_MATH_CAS=1`.
-- **§2.4-compliant aggregator (v0.11).** ESS-scaled, channel-count-aware,
+  appended automatically. Second channel class → enables the
+  `structural_disagreement` abstention. Disable via `JUDGE_DISABLE_MATH_CAS=1`.
+- **ESS-scaled aggregator (v0.11).** ESS-scaled, channel-count-aware,
   `τ·tanh` soft-capped Bayesian aggregation. Replaces the naive
   `sigmoid(Σ log LR)` that saturated label probabilities. Each axis now
   carries an `__aggregator__` diagnostic row with `n_eff`, `k`,
@@ -121,8 +143,8 @@ from the stub. Ships with:
   partial panels.
 - **`*-latest` model-id resolver.** Entries like `claude-opus-latest` query
   `bedrock.list_foundation_models` at startup and pick the newest Opus the
-  account can invoke. `mantle-*-latest` would query Mantle `/v1/models`
-  the same way. Falls back to the pinned `model_id` in `providers.yaml`
+  account can invoke. `mantle-*-latest` queries the Mantle `/models`
+  endpoint the same way. Falls back to the pinned `model_id` in `providers.yaml`
   on any error.
 - **Temperature/topP auto-retry.** On Bedrock's "`temperature` is deprecated
   for this model" error (seen on `claude-opus-4-7`), the provider transparently
@@ -157,13 +179,11 @@ reports `jury_size`, `jury_intensity`, `jury_model_family_counts`,
 `jury_actual_consensus`, and `debate_enabled`.
 
 See [docs/release-notes-v0.11.md](docs/release-notes-v0.11.md) for the
-latest release (§2.4-compliant aggregator + CAS channel + real
+latest release (ESS-scaled aggregator + CAS channel + real
 confidence) and [docs/release-notes-v0.1.md](docs/release-notes-v0.1.md)
 for the initial multi-juror release.
 
-Every verdict then carries a top-level `wiring_status` (`anthropic_v0`) so
-clients can distinguish a real abstention from a stub-server abstention. The
-trained ordinal head, conformal CP intervals, and additional verifiers remain
+The trained ordinal head, conformal CP intervals, and additional verifiers remain
 follow-ups — see `judge/wiring_anthropic.py` for in-module notes.
 
 ## Doctor (health check)
@@ -193,8 +213,8 @@ See `scripts/doctor.py` for the full check list.
 
 ## Docs
 
-- `docs/release-notes-v0.11.md` — **latest release notes** (§2.4
-  aggregator fix, CAS channel, confidence + faithfulness audit).
+- `docs/release-notes-v0.11.md` — **latest release notes** (aggregator
+  fix, CAS channel, confidence + faithfulness audit).
 - `docs/release-notes-v0.1.md` — initial multi-juror release (multi-juror
   debate, provider pool, `*-latest` resolver, calibration loader).
 - `docs/GETTING_STARTED.md` — walk-through from install to first verdict.

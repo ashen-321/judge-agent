@@ -1,4 +1,4 @@
-"""SLO burn-rate engine (v5 §OPERATIONS).
+"""SLO burn-rate engine.
 
 Burn-rate windows (per-profile):
   Fast burn : 2% of budget in 1h AND 5% in 6h                -> page

@@ -11,15 +11,17 @@ above the SLO budget.
 ## Diagnose
 
 ```bash
-# Current error breakdown
-curl -s localhost:9464/metrics | grep judge_verdict_error_total
+# /metrics is served by the MCP server (add the bearer header if auth is on).
+# Verifier error breakdown
+curl -s localhost:8085/metrics | grep judge_verifier_errors_total
 
 # By error class
-curl -s localhost:9464/metrics | grep judge_verdict_error_total | \
+curl -s localhost:8085/metrics | grep judge_verifier_errors_total | \
   awk -F'[{}]' '{print $2}' | sort | uniq -c | sort -rn
 
-# Hash-chain integrity
-python scripts/audit_chain_check.py --tail 1000
+# Hash-chain integrity (returns (ok, records_checked, first_bad_hash))
+python -c "from judge.observability.audit_log import AuditLog, JSONLAuditLog; \
+  print(AuditLog(JSONLAuditLog()).verify_chain())"
 
 # Recent stack traces
 grep -E 'Traceback|ERROR' /var/log/judge/*.log | tail -100
@@ -30,7 +32,8 @@ grep -E 'Traceback|ERROR' /var/log/judge/*.log | tail -100
 1. **Calibration artifact missing / signature mismatch.** Pod fails
    readiness. Roll back to the previous artifact via
    `scripts/rollout_calibration.py --rollback` (instant one-line flip;
-   prior artifact is hot for 48h).
+   prior artifact is hot for 48h), then set `JUDGE_CALIBRATION_ID` to
+   the reported `active_id` and reload; see `docs/DEPLOYMENT.md`.
 2. **KMS unreachable.** Verdicts are emitting `calibration_missing`.
    Check IAM role + VPC endpoint for KMS; verify with
    `aws kms describe-key`.

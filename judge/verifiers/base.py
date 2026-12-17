@@ -5,7 +5,7 @@ returning a `VerifierResult` (schemas/evidence.py). The contract:
 
   * No verifier call may raise out of `run()`. Internal failures are converted
     to a `degraded=True` `VerifierResult` with `status=UNVERIFIABLE` and a
-    finite `log_likelihood_ratio=0.0`. This implements §4.5's "circuit
+    finite `log_likelihood_ratio=0.0`. This implements the "circuit
     breakers degrade, never fail" guarantee.
   * Verifiers MUST respect `ctx.budget` (wall-clock + tokens) and surrender
     early with a degraded result when exhausted.
@@ -14,13 +14,13 @@ returning a `VerifierResult` (schemas/evidence.py). The contract:
     their own stricter checks (fail-closed on mismatch).
   * The `log_likelihood_ratio` written by any verifier is pre-softcap:
     |log_LR| ≤ log(20) ≈ 2.996. The aggregator applies the channel-count-
-    aware soft-cap described in design §2.4 on top of this.
+    aware soft-cap (correlation-aware ESS aggregator) on top of this.
 
 Circuit breaker semantics:
   * Per-verifier rolling window of recent calls (success / error / latency).
   * Flips OPEN when error-rate exceeds threshold OR p95 latency > budget.
   * OPEN state converts every further call into a degraded result with
-    `error="circuit_breaker_open"` — matches the §4.5 degrade-never-fail
+    `error="circuit_breaker_open"` — matches the degrade-never-fail
     policy. The breaker HALF_OPEN state admits a single probe after the
     cooldown window; success closes the breaker.
 

@@ -1,5 +1,5 @@
 id: math_proof
-enabled: false          # feature-flagged; Stage-5-exit gated (v5)
+enabled: false          # feature-flagged off
 display_name: Math proof (SMT+CAS)
 
 slo:

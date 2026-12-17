@@ -1,8 +1,8 @@
-"""Verifier panel (v5).
+"""Verifier panel.
 
 Each verifier is a narrowly scoped check returning a `VerifierResult`.
 The base class `Verifier` wraps every `run()` with a circuit breaker and
-degrade-never-fail exception handling (design §4.5).
+degrade-never-fail exception handling.
 """
 from judge.verifiers.base import (
     CircuitBreaker,

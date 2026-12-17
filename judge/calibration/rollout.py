@@ -1,12 +1,15 @@
-"""Calibration artifact blue/green rollout (v5 §OPERATIONS).
+"""Calibration artifact blue/green rollout (see docs/DEPLOYMENT.md).
 
 Flow:
   1. Operator submits a new signed artifact via
-     ``scripts/rollout_calibration.py`` (NOT a manual file swap).
+     ``scripts/rollout_calibration.py --new <id>`` (NOT a manual file
+     swap), which calls :func:`rollout`. Its ``--rollback`` uses the
+     ``prev_artifact_id`` / ``hot_retention_until`` it recorded from the
+     :class:`RolloutReport`; there is no ``rollback`` function here.
   2. :func:`pre_reload_validation` verifies signature + A.5/B.9/C.9
      invariants BEFORE the artifact touches production traffic.
   3. :func:`canary_soak` runs the artifact on a canary slice for a
-     minimum of 15 minutes (deploy spec); failure during the soak
+     minimum of 15 minutes; failure during the soak
      aborts promotion.
   4. :func:`promote` flips the active artifact via SIGHUP or a sidecar
      watcher; NO pod restart.
@@ -53,11 +56,11 @@ class RolloutError(RuntimeError):
 
 
 class SignatureMismatchError(RolloutError):
-    """The artifact signature failed verification (hard abort, deploy §CALIBRATION)."""
+    """The artifact signature failed verification (hard abort)."""
 
 
 class InvariantFailureError(RolloutError):
-    """An §A.5/§B.9/§C.9 invariant failed at pre-reload validation."""
+    """An A.5 / B.9 / C.9 invariant failed at pre-reload validation."""
 
 
 # --- Reports --------------------------------------------------------------
@@ -107,12 +110,11 @@ def pre_reload_validation(
     bundle_bytes: bytes,
     invariant_failures: Sequence[str] = (),
 ) -> PreReloadReport:
-    """Verify signature + collect any §A.5/§B.9/§C.9 invariant failures.
+    """Verify signature + collect any A.5 / B.9 / C.9 invariant failures.
 
     The signature verifier is injected (typically
     :meth:`VerdictSigner.verify_artifact`) so this module stays free of
-    KMS dependencies. A signature mismatch is a HARD ABORT per
-    deploy §CALIBRATION PIPELINE step 12.
+    KMS dependencies. A signature mismatch is a HARD ABORT.
 
     Parameters
     ----------
@@ -163,7 +165,7 @@ def canary_soak(
     """Run canary invariants against the new artifact for a minimum soak.
 
     The ``canary_invariant_runner`` is expected to be pluggable (it runs
-    the §A.5 / §B.9 / §C.9 checks on the canary slice and returns a list
+    the A.5 / B.9 / C.9 checks on the canary slice and returns a list
     of failure messages, empty on success). In production the runner is
     backed by ``scripts/canary_eval.py``; in tests we inject a
     deterministic stub.
@@ -190,7 +192,7 @@ def shadow_mode_coverage_check(
 ) -> ShadowCheckReport:
     """Compare 7-day shadow empirical coverage against calibration coverage.
 
-    Deploy spec requires ``|shadow - calibration| <= tolerance_pp``
+    Requires ``|shadow - calibration| <= tolerance_pp``
     (default 2 pp) before an artifact that has been in shadow mode can
     be used for next-cycle promotion.
     """
@@ -258,7 +260,7 @@ def rollout(
     SignatureMismatchError
         If ``verify_signature`` returns False (hard abort).
     InvariantFailureError
-        If the pre-reload validation finds any §A.5 / §B.9 / §C.9 failure.
+        If the pre-reload validation finds any A.5 / B.9 / C.9 failure.
     """
     now = now or datetime.now(timezone.utc)
 

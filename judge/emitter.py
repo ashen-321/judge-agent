@@ -1,15 +1,15 @@
 """Emitter: build final Verdict JSON; hash-chain; sign; persist; disclose.
 
-v5 §CORE BEHAVIORS #7:
+Hash chain:
   verdict_hash = sha256(canonical_bytes + prev_hash)
 
-v5 §TRUST:
+Trust (see docs/THREATS.md):
   - Signature is ECDSA-P256 via judge/security/signing.py::VerdictSigner.
   - Append-only audit log via judge/observability/audit_log.py.
   - Disclosure redaction via judge/verdict/disclosure.py::DisclosureRedactor.
 
-The emitter is the ONLY component that calls security/signing.py
-(per deploy doc §TRUST). The orchestrator never signs or persists directly.
+The emitter is the ONLY component that calls security/signing.py.
+The orchestrator never signs or persists directly.
 
 Canonical bytes for hashing/signing use a stable JSON serialization with
 sorted keys and no whitespace — this is what replay_verdict.py expects.

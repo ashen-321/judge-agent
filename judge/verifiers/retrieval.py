@@ -1,6 +1,6 @@
 """Retrieval verifier — snapshot + hash, no live web.
 
-Design §4.7 / §CORE BEHAVIORS: "No network at verify time." Retrieval uses a
+Core behavior: "No network at verify time." Retrieval uses a
 snapshot+hash of a pre-indexed corpus. Live-web access is permitted only at
 indexing time and is NEVER invoked from this module.
 

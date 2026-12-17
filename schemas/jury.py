@@ -1,4 +1,4 @@
-"""Jury construction data contract (v5 §DYNAMIC JURY CONSTRUCTION)."""
+"""Jury construction data contract."""
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -20,7 +20,7 @@ class CaseDescriptor(BaseModel):
 
 
 class ConstructionRationale(BaseModel):
-    """v5: why this panel has this shape."""
+    """Why this panel has this shape."""
 
     case_descriptor: CaseDescriptor
     triggering_rule: str

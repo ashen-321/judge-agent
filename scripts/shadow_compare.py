@@ -3,8 +3,8 @@
 For a batch of submissions, run the production judge() and the shadow (next
 candidate) judge() side-by-side, then emit a JSON report of disagreements:
 label flips, S-point drift, coverage delta, agreement-invariant pass-rate
-delta, abstention-rate delta. This is what §OPERATIONS calls the shadow-mode
-log; 7 days of clean diffs must precede a promotion.
+delta, abstention-rate delta. This is the shadow-mode log (see
+docs/DEPLOYMENT.md); 7 days of clean diffs must precede a promotion.
 
 Usage:
     python -m scripts.shadow_compare \

@@ -1,4 +1,4 @@
-"""Dual conformal layers (design §6.3; deploy §CORE BEHAVIORS 3).
+"""Dual conformal layers.
 
 - `SplitConformalRegressor`: nonconformity alpha_j = |hat_S_j - y_j| on
   the conformal split; interval = [S - q_hat, S + q_hat].
@@ -8,8 +8,8 @@
 - `AdaptiveConformalInference`: ACI shadow updater (Gibbs & Candes 2021)
   `alpha_t <- alpha_{t-1} + gamma (miscoverage_indicator - alpha)`.
 
-All three support alpha tightening via `alpha_floor` (deploy
-config/default.yaml § policy.alpha_floor). The budget-penalty pipeline
+All three support alpha tightening via `alpha_floor`
+(config/default.yaml::policy.alpha_floor). The budget-penalty pipeline
 may push alpha up before a label is downgraded.
 """
 
@@ -52,7 +52,7 @@ class PredictionSet:
 
 
 class SplitConformalRegressor:
-    """Marginal split-CP (§6.3.i). Nonconformity |hat_S - y|."""
+    """Marginal split-CP. Nonconformity |hat_S - y|."""
 
     def __init__(self, alpha: float = 0.1, alpha_floor: float = 0.01) -> None:
         if not (0.0 < alpha < 1.0):
@@ -241,7 +241,7 @@ class AdaptiveConformalInference:
 
     Clipped to [alpha_floor, alpha_cap]. Tracks the running alpha and
     coverage estimate so the monitor can compare against split-CP's
-    nominal coverage (deploy §CORE BEHAVIORS 4: 2pp / 7d -> switch).
+    nominal coverage (2pp drift for 7 days -> switch).
     """
 
     def __init__(

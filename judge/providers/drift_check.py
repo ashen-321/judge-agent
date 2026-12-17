@@ -1,4 +1,4 @@
-"""Provider model-revision drift probe (v5 §TRUST).
+"""Provider model-revision drift probe.
 
 Runs a canonical prompt against each registered provider/model every
 `DRIFT_PROBE_INTERVAL_SECONDS` (max 15 min). Compares the response against a
@@ -30,7 +30,7 @@ from judge.providers.cost_ledger import get_ledger
 logger = structlog.get_logger(__name__)
 
 
-DEFAULT_PROBE_INTERVAL = 15 * 60  # seconds (spec max)
+DEFAULT_PROBE_INTERVAL = 15 * 60  # seconds (15-minute maximum)
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Perturbation stability probe (design §6.4 signal 4, §6.8).
+"""Perturbation stability probe (uncertainty signal 4).
 
 Exercises the judge with paraphrase / reorder / field-rename perturbations
 of the same input and measures verdict invariance. Low stability enters

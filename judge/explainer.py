@@ -1,15 +1,14 @@
-"""Prose explainer (design §3.6, deploy §TRANSPARENCY EXTENSIONS).
+"""Prose explainer.
 
 **Explainability is a VERIFICATION artifact, not a NARRATIVE artifact.**
 The claim tree + verifier results + quote-hash ledger are the verdict's
 source of truth; this module compiles prose FROM that graph. The
 narrator may NOT introduce facts that are not present in the graph.
-Rendering prose and attaching evidence afterwards is a BUG (deploy
-§CORE BEHAVIORS 1).
+Rendering prose and attaching evidence afterwards is a BUG.
 
 Required content:
   * Top-level dominant-uncertainty narration with glossary link
-    (deploy §TRANSPARENCY EXTENSIONS).
+    (see docs/GLOSSARY.md).
   * Per load-bearing claim: evidence hash refs + dissent summary.
   * Jury rationale: model-family counts + construction rationale.
 
@@ -175,7 +174,7 @@ def render(
         ]
     ).strip()
 
-    # Validation: no fabricated claim facts (§3.6). Every rendered claim_id
+    # Validation: no fabricated claim facts. Every rendered claim_id
     # must exist in the DAG. We raise on mismatch -- this is the
     # fabrication guard.
     valid_ids = {c.claim_id for c in claim_dag.claims}

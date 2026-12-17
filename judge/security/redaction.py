@@ -1,6 +1,6 @@
 """PII + secret scrubbing at INGEST and at DISCLOSURE.
 
-v5 §TRUST disclosure policy:
+Disclosure policy (see docs/DISCLOSURE.md):
   - ingest: compute `pre_redaction_artifact_hash` (SHA-256 of untouched bytes),
     write it to a tenant-scoped side table, and return the REDACTED artifact
     to the orchestrator. No component outside ingest sees the raw artifact.

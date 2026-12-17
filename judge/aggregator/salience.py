@@ -1,4 +1,4 @@
-"""Per-claim salience via reverse PageRank (design §5.1a).
+"""Per-claim salience via reverse PageRank.
 
 The claim graph `G = (C, E)` has edges pointing from a claim to the
 claims that depend on it. A leaf conclusion accumulates mass from every
@@ -13,7 +13,7 @@ dependers.
 
 We solve for the stationary distribution by power iteration (converges
 geometrically for d < 1), then normalize to max = 1 so `alpha_c in (0, 1]`
-for downstream salience-weighted sums (§5.1a).
+for downstream salience-weighted sums.
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ def salience_reverse_pagerank(
     alpha = np.full(n, 1.0 / n, dtype=np.float64)
     # Iterate alpha <- (1-d)/n * 1 + d * M alpha. Note: the reverse
     # graph is already encoded in adjacency above, so this one step is
-    # correct; "M^T" in the spec text refers to the reversed graph,
+    # correct; "M^T" in the module docstring refers to the reversed graph,
     # which we have already constructed.
     for _ in range(p.max_iters):
         nxt = base + d * M @ alpha

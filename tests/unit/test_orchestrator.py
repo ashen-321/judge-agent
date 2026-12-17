@@ -411,3 +411,52 @@ def test_provider_fallback_single_claim_preserves_provenance():
     assert v.provenance.submission.submission_id == "sub_1"
     # verdict hash still computed.
     assert len(v.provenance.verdict_hash) == 64
+
+
+# -----------------------------------------------------------------------------
+# Metrics recording
+# -----------------------------------------------------------------------------
+def _sample(name: str, labels: dict[str, str]) -> float:
+    from judge.observability.metrics import get_metrics
+
+    return get_metrics()._registry.get_sample_value(name, labels) or 0.0
+
+
+def test_judge_records_verdict_and_verifier_metrics():
+    emitted = {"profile": "default", "label": "Trustworthy", "abstained": "False"}
+    lat = {"profile": "default"}
+    inv_ok = {"verifier_id": "v_sup", "profile": "default"}
+    err = {"verifier_id": "broken_v", "error_class": "RuntimeError", "profile": "default"}
+    before = (
+        _sample("judge_verdict_emitted_total", emitted),
+        _sample("judge_verdict_latency_seconds_count", lat),
+        _sample("judge_verifier_invocations_total", inv_ok),
+        _sample("judge_verifier_errors_total", err),
+    )
+    bad = FakeVerifier("broken_v", raise_exc=RuntimeError("sandbox died"))
+    v = _run_judge(
+        raw="Metrics test artifact; distinct text avoids idempotent hits.",
+        verifiers=[bad, FakeVerifier("v_sup", llr=2.0)],
+    )
+    assert v.verdict.label == VerdictLabel.TRUSTWORTHY
+    after = (
+        _sample("judge_verdict_emitted_total", emitted),
+        _sample("judge_verdict_latency_seconds_count", lat),
+        _sample("judge_verifier_invocations_total", inv_ok),
+        _sample("judge_verifier_errors_total", err),
+    )
+    assert after[0] == before[0] + 1
+    assert after[1] == before[1] + 1
+    assert after[2] > before[2]
+    assert after[3] > before[3]
+
+
+def test_judge_records_budget_exhausted_abstention():
+    labels = {"profile": "default", "label": "Unverified", "abstained": "True"}
+    before = _sample("judge_verdict_emitted_total", labels)
+    v = _run_judge(
+        raw="Budget metrics artifact.",
+        budget=Budget(token_budget=0),  # hard cap 0 -> exhausted before the panel
+    )
+    assert v.abstention.recommended
+    assert _sample("judge_verdict_emitted_total", labels) == before + 1

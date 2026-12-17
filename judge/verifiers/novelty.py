@@ -1,6 +1,6 @@
 """Novelty verifier — prior-art search over the retrieval snapshot.
 
-Design §5.1 Axis 4 "Novelty" and §7.2 worked-example: the novelty axis
+Axis 4 "Novelty": the novelty axis
 scores how differentiated a claim is from prior art. Operationally:
     * n-gram overlap at the shingle level (default 5-gram shingles);
     * token-set Jaccard coefficient as a complementary measure;
@@ -15,8 +15,7 @@ Outputs:
 
 This is a deliberately shallow near-duplicate stub: it uses lexical features
 only. A production novelty verifier would add semantic embeddings and a
-claim-graph diff, as noted in §5.1's "Pitfalls" column ("False novelty from
-narrow corpora"). The thresholds are seeds and are expected to be overwritten
+claim-graph diff to avoid false novelty from narrow corpora. The thresholds are seeds and are expected to be overwritten
 by the calibration artifact's learned values.
 """
 from __future__ import annotations

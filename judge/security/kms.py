@@ -1,6 +1,6 @@
 """KMS wrapper with two backends: AWS KMS (lazy boto3) and local file (ECDSA-P256).
 
-v5 §TRUST: keys "never in process memory beyond the signing call". The file
+Keys are "never in process memory beyond the signing call". The file
 backend is ACCEPTABLE for local dev (documented in docs/DEPLOYMENT.md); prod
 runs AWSKMSBackend. Both backends present the identical public API so the
 VerdictSigner is backend-agnostic.

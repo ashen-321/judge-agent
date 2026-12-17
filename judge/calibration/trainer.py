@@ -1,24 +1,24 @@
-"""End-to-end calibration pipeline (deploy §CALIBRATION PIPELINE).
+"""End-to-end calibration pipeline.
 
 ``scripts/calibrate.py`` calls :func:`calibrate_all`. The pipeline:
 
-  1. Load labeled items from ``config/calibration/raw/*.jsonl``.
+  1. Load labeled items from ``*.jsonl`` files (``scripts/calibrate.py --raw <dir>``).
   2. 70/15/15 split, stratified by label AND axis-load bucket.
   3. Fit ordinal head (delegates to ``verdict/ordinal_head.py``). Validate
-     §A.5 invariants (monotone theta, proper probabilities, non-degenerate
+     A.5 invariants (monotone theta, proper probabilities, non-degenerate
      coefficients, CP coverage, class-wise ECE).
   4. Fit reliability priors per source-type as held-out
      precision-of-attribution on the conformal split.
-  5. Learn hard-gate thresholds (cost-weighted selective risk per §5.2).
+  5. Learn hard-gate thresholds (cost-weighted selective risk).
      Minimizes ``Sum c_FR * FR + c_FA * FA``.
-  6. Fit Dawid-Skene if §B.7 gates pass; else keep ESS. Record
+  6. Fit Dawid-Skene if the DS transition gates pass; else keep ESS. Record
      ``aggregator_kind`` on the artifact.
   7. Fit NLI ``tau_ent`` on paraphrase-equivalence validation.
   8. Fit ``sem_ent_abstain`` on cost-weighted selective risk.
   9. Compute conformal quantile tables for alpha in {0.05, 0.10, 0.15, 0.20}.
   10. ``calibration_set_id = sha256(inputs + code_version)``.
-  11. Emit release-gate report; REFUSE to promote if any §A.5 / §B.9 /
-      §C.9 invariant fails.
+  11. Emit release-gate report; REFUSE to promote if any A.5 / B.9 / C.9
+      invariant fails (raises ``CalibrationInvariantError``).
   12. KMS-sign artifact bundle via ``VerdictSigner.sign_artifact(bundle_bytes)``.
 """
 from __future__ import annotations
@@ -56,7 +56,7 @@ _LOGGER = structlog.get_logger(__name__)
 
 
 class CalibrationInvariantError(RuntimeError):
-    """§A.5 / §B.9 / §C.9 gate failure -- promotion refused (step 11)."""
+    """A.5 / B.9 / C.9 gate failure -- promotion refused (step 11)."""
 
 
 @dataclass
@@ -85,7 +85,7 @@ class CalibrationItem:
 
 @dataclass
 class ReleaseGateReport:
-    """Outcome of every §A.5 / §B.9 / §C.9 invariant check (step 11)."""
+    """Outcome of every A.5 / B.9 / C.9 invariant check (step 11)."""
 
     passed: bool
     failures: list[str]
@@ -139,7 +139,7 @@ def stratified_split(
     """70/15/15 split stratified by (label, axis_load_bucket).
 
     The conformal split MUST NOT be touched for parameter tuning
-    (design §6.7 leakage control).
+    (leakage control).
     """
     if abs(sum(fractions) - 1.0) > 1e-9:
         raise ValueError(f"fractions must sum to 1.0; got {fractions}.")
@@ -394,7 +394,7 @@ def learn_sem_ent_abstain(
     c_fa: float = 5.0,
 ) -> float:
     """Learn ``sem_ent_abstain`` (normalised entropy threshold) via
-    cost-weighted selective risk (Appendix §C.6).
+    cost-weighted selective risk.
 
     We minimise cost over ``abstain := H*_sem >= thr`` while treating
     correct predictions as the positive class for accept.
@@ -462,7 +462,7 @@ def _fit_ds_if_ready(
     *,
     n_cal_min: int = 5000,
 ) -> tuple[str, dict[str, Any], Any]:
-    """Decide ESS vs DS per §B.7.
+    """Decide ESS vs DS via the DS transition gates.
 
     Returns (aggregator_kind, ds_state, gate_report). Runs DS only if
     enough calibration items have channel outputs; otherwise keeps ESS.
@@ -520,7 +520,7 @@ def validate_release_gates(
     val_labels: np.ndarray,
     conformal_items: Sequence[CalibrationItem],
 ) -> ReleaseGateReport:
-    """Run every §A.5 / §B.9 / §C.9 invariant; collect failures."""
+    """Run every A.5 / B.9 / C.9 invariant; collect failures."""
     failures: list[str] = []
     stats: dict[str, Any] = {}
 
@@ -718,7 +718,7 @@ def calibrate_all(
 
     X_cp, y_cp = build_feature_matrix(cp_items)
     cp_probs = head.predict_proba(X_cp)
-    # S is the uncertainty-penalized aggregate (§5.1b) -- we already computed
+    # S is the uncertainty-penalized aggregate S_lambda -- we already computed
     # it upstream and stored on each CalibrationItem as `S_lambda`. For the
     # regression-CP we need an S *predictor*; here we use the ordinal head's
     # expected label rank normalized to [0, 1] as S-estimate.

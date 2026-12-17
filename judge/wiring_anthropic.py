@@ -267,7 +267,7 @@ def _sigmoid(x: float) -> float:
 
 
 # =============================================================================
-# §2.4 aggregation: ESS scaling + channel-count-aware τ·tanh soft-cap
+# Correlation-aware aggregation: ESS scaling + channel-count-aware τ·tanh soft-cap
 # =============================================================================
 _LOG20 = math.log(20.0)
 
@@ -293,7 +293,7 @@ def _verifier_class(verifier_id: str) -> str:
 
 
 # Structural correlation prior used when we don't have enough claims to
-# estimate Σ empirically. §2.4: LLM jurors from shared pretraining are
+# estimate Σ empirically. LLM jurors from shared pretraining are
 # strongly correlated; cross-class verifiers are nearly independent.
 _CLASS_RHO = {
     ("llm", "llm"): 0.70,        # same family of juror LLMs
@@ -341,7 +341,7 @@ def _aggregate_channel(
     log_lrs: list[float],
     verifier_ids: list[str],
 ) -> tuple[float, float]:
-    """Apply §2.4 ESS scaling + τ·tanh soft-cap.
+    """Apply ESS scaling + τ·tanh soft-cap.
 
     Returns (capped_logit, n_eff). `capped_logit` is already the clamped
     contribution to logit P(correct); pass through sigmoid for a score.
@@ -365,8 +365,8 @@ def _claim_has_math_evidence(bucket_rows: list[tuple[float, float, str, str]]) -
 def _make_aggregate() -> Callable[[Any, Policy], list[AxisScore]]:
     def aggregate(blackboard: Any, policy: Policy) -> list[AxisScore]:
         # Group verifier results by **axis label**, where the label is
-        # chosen by evidence class rather than bare claim type. This fixes
-        # P1-a axis mislabel: a MATHEMATICAL claim only counts toward
+        # chosen by evidence class rather than bare claim type. This avoids
+        # an axis mislabel: a MATHEMATICAL claim only counts toward
         # axis=math if at least one math-class verifier (e.g. math_cas)
         # actually contributed; otherwise its evidence stays on axis=logical.
         claim_type_by_id: dict[str, str] = {}
@@ -508,7 +508,7 @@ def _make_verdict_head(
                 },
             )
 
-        # §2.4 trigger (implicit): a partial panel should abstain rather than
+        # Implicit abstention trigger: a partial panel should abstain rather than
         # emit a confident verdict derived from incomplete evidence. The
         # orchestrator records this as `budget_exhausted` in either the meta
         # flags or the direct key.
@@ -529,7 +529,7 @@ def _make_verdict_head(
                 },
             )
 
-        # §2.4 trigger #2: N_eff < 2 on the active channel set. Drop any axis
+        # Abstention trigger: N_eff < 2 on the active channel set. Drop any axis
         # whose aggregator recorded low N_eff, and abstain if none survive.
         low_neff = []
         for a in axis_scores:
@@ -593,7 +593,7 @@ def _make_explain() -> Callable[..., str | None]:
 
 
 # =============================================================================
-# Confidence + faithfulness audit (P2 partial)
+# Confidence + faithfulness audit (partial)
 # =============================================================================
 def _compute_faithfulness_audit(blackboard: Any) -> dict[str, Any]:
     """Surface the LogicalVerifier mistake-injection signal.
@@ -625,7 +625,7 @@ def _compute_faithfulness_audit(blackboard: Any) -> dict[str, Any]:
 
 
 def _compute_confidence(axis_scores: list[AxisScore], blackboard: Any) -> dict[str, Any]:
-    """Cheap semantic-entropy + ensemble-diversity confidence (§2.5 partial).
+    """Cheap semantic-entropy + ensemble-diversity confidence (partial).
 
     We don't run paraphrase resamples (that would double provider cost); we
     exploit the cross-juror natural variance already on the blackboard.
@@ -661,7 +661,7 @@ def _compute_confidence(axis_scores: list[AxisScore], blackboard: Any) -> dict[s
         sem_ent = 1.0
 
     # Epistemic proxy: cross-juror log-LR stdev per claim, averaged.
-    # Wide disagreement → high epistemic → drives acquisition (§2.4).
+    # Wide disagreement → high epistemic → drives acquisition.
     by_claim: dict[str, list[float]] = {}
     for r in blackboard.all_results():
         if getattr(r, "degraded", False) or r.log_likelihood_ratio is None:
@@ -682,7 +682,7 @@ def _compute_confidence(axis_scores: list[AxisScore], blackboard: Any) -> dict[s
 
     # Aleatoric proxy: 1 - weighted score spread across axes. Low spread →
     # the panel has a coherent verdict → most remaining uncertainty is
-    # irreducible noise; label as aleatoric with caveat (§2.5).
+    # irreducible noise; label as aleatoric with the ensemble-diversity caveat.
     spread = max(a.score for a in axis_scores) - min(a.score for a in axis_scores)
     aleatoric = max(0.0, min(1.0, 1.0 - spread))
 
@@ -691,7 +691,7 @@ def _compute_confidence(axis_scores: list[AxisScore], blackboard: Any) -> dict[s
     # and roughly correct in direction (stable jurors → higher value).
     perturbation_stability = max(0.0, 1.0 - epistemic)
 
-    # Dominant-component rule from §2.5.
+    # Dominant-component rule: largest uncertainty component wins.
     components = {
         "aleatoric": aleatoric,
         "epistemic": epistemic,
@@ -720,7 +720,8 @@ def _make_wrapped_emit() -> Callable[..., Any]:
     """Forward to `judge.emitter.emit` but compute confidence +
     faithfulness_audit from the blackboard first. v0 still emits placeholder
     interval_S / prediction_set_label in VerdictCore; this wrapper fills the
-    emitter-level extras that §2.5/§2.6 expect."""
+    emitter-level extras (confidence, uncertainty_decomposition,
+    faithfulness_audit)."""
     from schemas.verdict import Confidence, DominantUncertainty  # noqa: PLC0415
 
     def wrapped(**kwargs: Any) -> Any:
@@ -987,8 +988,7 @@ def _build_verifiers_for_jury(
 ) -> list[Any]:
     """Per-juror `LogicalVerifier` fan-out + a `MathCASVerifier`.
 
-    The CAS verifier is a heterogeneous channel class (§2.2 pattern #4 and
-    §2.4 trigger #4): symbolic, no LLM, degrades gracefully on non-math
+    The CAS verifier is a heterogeneous channel class: symbolic, no LLM, degrades gracefully on non-math
     claims. Adding it costs nothing on claims without math content and
     unlocks structural-disagreement-across-classes for abstention.
     """

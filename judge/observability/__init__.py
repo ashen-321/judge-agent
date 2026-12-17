@@ -2,7 +2,7 @@
 
 All modules degrade gracefully: if `prometheus_client` or `opentelemetry.sdk` are
 absent at import time, stubs provide no-op recorders and the tests still run
-offline. See v5 §OBSERVABILITY and §OPERATIONS.
+offline. See docs/DEPLOYMENT.md and docs/runbooks/.
 """
 from judge.observability.audit_log import (
     AuditLog,

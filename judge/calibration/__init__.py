@@ -1,11 +1,11 @@
-"""Calibration subsystem (design §6.1, §6.7, §A.3, v5 §CALIBRATION PIPELINE).
+"""Calibration subsystem.
 
 The :class:`CalibrationArtifact` is the single shared container across
 clusters. Every numeric threshold in the decision path (hard gates,
 tau_reject, tau_accept, sem_ent_abstain, NLI tau_ent, reliability priors,
 conformal q_hat) is LEARNED on the calibration set and shipped inside this
 artifact keyed by ``calibration_set_id``. Consumers verify the KMS signature
-before load; a mismatch is a hard abort (deploy §CORE BEHAVIORS 2).
+before load; a mismatch is a hard abort.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class ThresholdBundle:
     gate_risk: float
     sem_ent_abstain: float
     nli_tau_ent: float
-    # Per §A.7 / §C.9 operational thresholds
+    # Operational thresholds (recalibration triggers / semantic-entropy invariants)
     n_eff_floor: float = 2.0
     ood_mahalanobis_threshold: float = 0.5
     low_self_consistency_threshold: float = 0.4
@@ -52,7 +52,7 @@ class ThresholdBundle:
 
 @dataclass(frozen=True)
 class ReliabilityPriors:
-    """Per-source-type reliability priors (design §2.6).
+    """Per-source-type reliability priors.
 
     Seeded from prior literature, then re-estimated on the calibration
     set as held-out precision-of-attribution per source type.
@@ -78,7 +78,7 @@ class ReliabilityPriors:
 class ConformalQuantileTable:
     """Quantile tables keyed by alpha for both regression-CP and APS/RAPS.
 
-    Populated at calibration time (§A.3 step 4 / 5) and pinned to the
+    Populated at calibration time and pinned to the
     artifact. Consumers (verdict/conformal.py, verdict/abstention.py,
     uncertainty/semantic_entropy.py) never compute q_hat at inference.
     """
@@ -94,7 +94,7 @@ class ConformalQuantileTable:
 
 @dataclass
 class CalibrationArtifact:
-    """v5 §CALIBRATION PIPELINE bundle.
+    """Calibration artifact bundle produced by the calibration pipeline.
 
     Every consumer (aggregator, verdict head, uncertainty, explainer)
     reads thresholds and fitted parameters from THIS object — never from
@@ -131,7 +131,7 @@ class CalibrationArtifact:
         default_factory=lambda: ConformalQuantileTable({}, {}, {})
     )
 
-    # NLI pinning. Revision mismatch at inference is a hard abort (§C.9.4).
+    # NLI pinning. Revision mismatch at inference is a hard abort (invariant C.9.4).
     nli_revision: str = ""
     nli_model_id: str = "microsoft/deberta-v3-large-mnli"
 
@@ -151,11 +151,11 @@ class CalibrationArtifact:
     feature_schema_hash: str = ""
 
     # Centroid + covariance for OOD Mahalanobis distance on input embeddings
-    # (§6.8). None until stage-4+ populates.
+    # None until fitted on labelled calibration data.
     ood_centroid: np.ndarray | None = None
     ood_precision: np.ndarray | None = None
 
-    # Channel correlation matrix for ESS scaling (§2.4). Used by the
+    # Channel correlation matrix for ESS scaling. Used by the
     # aggregator; shape (k, k).
     channel_correlation: np.ndarray | None = None
 

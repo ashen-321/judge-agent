@@ -1,10 +1,11 @@
-# Deployment Topology (v5)
+# Deployment Topology
 
-Per `judge_agent_deplyoy_4.md §OPERATIONS`.
+Target production topology, rollout procedure, and failure behavior.
+Where a part of this is not implemented in the repo yet, it is called out.
 
 ## Service topology
 
-### Stages 1–3 (MVP)
+### Single-service topology
 
 Single service binary with in-process verifiers. One container, one
 process, one pod. Horizontal scaling by ingress RPS.
@@ -17,11 +18,14 @@ process, one pod. Horizontal scaling by ingress RPS.
                 └─▶[Calibration artifact (blob store, KMS-signed)]
 ```
 
-### Stage 5+
+### Split topology (planned)
 
 Sandbox, NLI, and SMT solvers split into dedicated pods behind internal
-service addresses. NLI uses a GPU pod from Stage 4+; Stages 1–3 use
-Bedrock-hosted NLI.
+service addresses, with NLI on a GPU pod. No concrete NLI client ships in
+the repo (`NLIClient` is a protocol in `judge/uncertainty/semantic_entropy.py`);
+without one, semantic entropy uses its string-canonicalization fallback. Only `LocalSubprocessSandbox` is runnable today;
+`GVisorSandbox` and `FirecrackerSandbox` in `judge/verifiers/sandbox.py`
+are stubs that raise `NotImplementedError`.
 
 ```
                             ┌─▶[SMT solver pod]
@@ -57,28 +61,52 @@ Back-pressure to ingress when pod concurrency saturation ≥ 85%.
 
 ## Rollout (calibration artifact)
 
-Run via `scripts/rollout_calibration.py` only. Procedure per
-`judge_agent_deplyoy_4.md §OPERATIONS`:
+Run via `scripts/rollout_calibration.py` only. The policy steps are
+implemented in `judge/calibration/rollout.py` (`pre_reload_validation`,
+`canary_soak`, `shadow_mode_coverage_check`, `SIGHUPReloader`, `rollout`);
+the CLI's `--new` calls `rollout()`.
 
-1. New artifact lands in `config/calibration/<id>/` with KMS signature.
+One calibration path everywhere: `$JUDGE_CALIBRATION_ROOT` (default
+`./calibration`, which ships `default-v0`). `scripts/calibrate.py --out
+<root>` writes `<root>/<id>/artifact.json` (canonical JSON plus the
+signature) and keeps file KMS keys in `<root>/keys/`; the runtime loader,
+`scripts/doctor.py` and `scripts/rollout_calibration.py` all read
+`<root>/<id>/artifact.json`. `config/default.yaml::calibration.root` is
+informational only and set to the same path.
+
+1. `scripts/calibrate.py --out <root> --nli-revision <rev>` writes the
+   new signed artifact under the calibration root as `<id>/`.
 2. `scripts/rollout_calibration.py --new <id>`:
-   a. validates signature
-   b. runs pre-reload §A.5/§B.9/§C.9 invariants
-   c. 15-minute canary soak in a shadow pod
-   d. shadow-mode 7-day coverage check within ±2pp of target
-3. SIGHUP or sidecar watcher swaps the active `calibration_set_id` with
-   no pod restart.
-4. Previous artifact remains hot for 48h for instant rollback
-   (single env-flag flip).
+   a. validates the signature against `<root>/keys/` (`--keys`); unsigned
+      or tampered artifacts abort with `SignatureMismatchError`
+   b. runs the canary soak step. The CLI wires no canary runner, so this
+      checks zero invariants; gate on `scripts/canary_eval.py` (exit 0)
+      separately. The A.5/B.9/C.9 invariants (see `docs/ACCEPTANCE.md`)
+      were already enforced by `scripts/calibrate.py`'s release gate
+   c. on promotion, records `active_id`, `prev_id` and
+      `hot_retention_until` (`--hot-retain`, default 48h) in
+      `<root>/rollout_state.json`; `--dry-run` skips the write
+   d. the 7-day shadow coverage check (`shadow_mode_coverage_check`) is
+      not run by the CLI
+3. The CLI does not touch the running server. Set
+   `JUDGE_CALIBRATION_ID=<active_id>` and reload; no SIGHUP handler or
+   sidecar watcher is installed by the bundled server yet, so today that
+   means a restart.
+4. `scripts/rollout_calibration.py --rollback` swaps `active_id` back to
+   `prev_id` while it is within hot retention, then set
+   `JUDGE_CALIBRATION_ID` the same way.
 5. Manual artifact swaps are a policy violation.
 
 ## Rollout (code)
 
 Standard blue/green deployment. Shadow mode eval runs the new release
 alongside the previous on production traffic; promotion requires
-non-regression on canary + improvement on stage exit metric.
+non-regression on canary (`scripts/canary_eval.py` exit 0).
 
 ## Health checks
+
+Target contract; no `/healthz` endpoint is implemented yet. Today use the
+MCP server's `judge_status` tool and `python -m scripts.doctor`.
 
 - Liveness: HTTP `/healthz` returns 200 on clean imports + signing-key
   reachable + calibration artifact loaded + signature valid.
@@ -95,12 +123,18 @@ non-regression on canary + improvement on stage exit metric.
 | standard_research | ~80k | ~5 | ~200 |
 | engineering | ~120k | ~3 | ~300 |
 
-All numbers **REFERENCE ONLY**; re-tune after Stage 4 produces real
-distributions.
+All numbers **REFERENCE ONLY**; re-tune once real calibration data
+produces real distributions.
 
 ## Observability endpoints
 
-- `/metrics` — Prometheus text exposition (port `PROMETHEUS_PORT=9464`)
+- `/metrics` — Prometheus text exposition served by the MCP server on its
+  own port (`JUDGE_MCP_PORT`, default 8085), behind the bearer token when
+  one is set. `PROMETHEUS_PORT` is not read. `judge()` records verdict
+  latency, verdict/abstention counts, axis scores, jury agreement, and
+  per-verifier latency/invocations/errors. Cost, tenant-cap, canary,
+  conformal, shadow-ACI, drift and burn-rate metrics are registered but
+  not recorded yet.
 - OTLP tracing — endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT`
 - Structured JSON logs to stdout
 
@@ -109,8 +143,13 @@ distributions.
 - All via environment; never in-file.
 - KMS key id via IAM; rotation every 90 days; verify-only retention 2
   rotation windows.
-- Provider credentials per `.env.example` keys; tenant caps via
-  `TENANT_<id>_*` env vars.
+- Verdict signing is not wired: the bundled `judge.wiring` /
+  `judge.wiring_anthropic` factories pass no `signer` or `audit_log` to
+  `judge.emitter.emit()`, and no env/config switch enables it
+  (`JUDGE_SIGNING_BACKEND` / `JUDGE_SIGNING_KEY_PATH` are read only by
+  `scripts/doctor.py`). Signed verdicts need a custom wiring factory.
+- Provider credentials per `env.sample` keys; tenant caps via
+  `TENANT_<id>_TOKEN_CAP_DAILY` / `TENANT_<id>_USD_CAP_DAILY` env vars.
 
 ## Failure modes
 
@@ -122,6 +161,6 @@ distributions.
 | Per-verdict cost cap | Abstains with `budget_exhausted` reason |
 | Tenant daily cap | 429-equivalent to the submitting tenant only |
 | Sandbox disallowed syscall | Verifier returns `degraded=true`; axis reliability lowered |
-| NLI pod down | Semantic-entropy falls back to string-canonicalization (§C.8) |
+| NLI pod down | Semantic-entropy falls back to string-canonicalization (`sem_ent_method='string_fallback'`) |
 
 Every failure mode has a runbook in `docs/runbooks/`.

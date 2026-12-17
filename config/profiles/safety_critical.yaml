@@ -1,5 +1,5 @@
 id: safety_critical
-enabled: false          # feature-flagged; Stage-5-exit gated (v5)
+enabled: false          # feature-flagged off
 display_name: Safety-critical
 
 slo:

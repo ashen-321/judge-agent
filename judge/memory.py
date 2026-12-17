@@ -1,4 +1,4 @@
-"""Similar-case lookup and verdict store (design §4.2 step 2 and tail step).
+"""Similar-case lookup and verdict store (start and end of the judge() loop).
 
 v1 implementation: JSONL-backed append-only index keyed by artifact_hash.
 Similarity is a cheap intersection-over-union on domain_tags + a hash prefix

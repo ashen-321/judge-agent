@@ -1,4 +1,4 @@
-"""Top-level aggregator (§5.1a + §5.1b + §5.2).
+"""Top-level aggregator (salience + S_lambda + tiered axis weighting).
 
 Ties salience, ESS/DS choice, and axis weighting into the canonical
 `list[AxisScore]` produced for the Verdict emitter.
@@ -8,7 +8,7 @@ view (verifier results grouped by axis) and a policy spec, and returns
 axis scores plus metadata. The orchestrator binds it to the real
 blackboard and calibration artifact.
 
-NOTE on the "hard-gate sentinel": per spec §5.2 Tier 1, the aggregator
+NOTE on the "hard-gate sentinel": for Tier-1 hard gates, the aggregator
 returns axis scores *and* a hard-gate flag. When any gate trips, the
 downstream verdict head caps the label at `Likely_Flawed`. We surface
 that via a sentinel in the returned dict (not in AxisScore directly,
@@ -152,7 +152,7 @@ def _axis_score_from_claims(
     posteriors: dict[str, float],
     salience: dict[str, float],
 ) -> tuple[float, int]:
-    """Salience-weighted mean posterior per §5.1a."""
+    """Salience-weighted mean posterior."""
     if not claim_ids:
         return 0.0, 0
     num = 0.0
@@ -217,14 +217,14 @@ def aggregate(
     params: AggregatorParams,
     math_load_bearing: bool = True,
 ) -> AggregationOutput:
-    """Run the default aggregation pipeline (§5.2).
+    """Run the default aggregation pipeline.
 
     Steps:
     1. Salience via reverse PageRank over the claim graph.
     2. Per-claim posterior via ESS or DS.
-    3. Per-axis salience-weighted score (§5.1a).
-    4. Tier-1 hard gates (§5.2 Tier 1).
-    5. Weighted sum S (§5.2 Tier 2) and S_lambda (§5.1b).
+    3. Per-axis salience-weighted score.
+    4. Tier-1 hard gates.
+    5. Tier-2 weighted sum S and S_lambda.
     6. Assemble `AxisScore` list in canonical order.
     """
     # 1. Salience

@@ -1,4 +1,4 @@
-"""Verdict contract (design §4.3 + §6.6 + v5 §VERDICT OUTPUT FORMAT)."""
+"""Verdict contract."""
 from __future__ import annotations
 
 from enum import Enum
@@ -23,7 +23,7 @@ class VerdictLabel(str, Enum):
 Label = VerdictLabel
 
 
-# --- Abstention taxonomy (v5 §TRANSPARENCY EXTENSIONS closed enum) ---------
+# --- Abstention taxonomy (closed enum) ------------------------------------
 
 class AbstentionReason(str, Enum):
     REJECTION_BAND_POSTERIOR = "rejection_band_posterior"
@@ -128,7 +128,7 @@ class VerdictCore(BaseModel):
 
 
 class Verdict(BaseModel):
-    """v5 §VERDICT OUTPUT FORMAT. Emitted as JSON by judge/emitter.py."""
+    """Verdict output format. Emitted as JSON by judge/emitter.py."""
 
     verdict_id: str
     verdict: VerdictCore
@@ -143,7 +143,7 @@ class Verdict(BaseModel):
     disclosure_level: DisclosureTier
     redactions_applied: list[str] = Field(default_factory=list)
 
-    # Raw signals (§6.6)
+    # Raw signals
     signals: dict[str, Any] = Field(default_factory=dict)
     calibration_metadata: dict[str, Any] = Field(default_factory=dict)
     uncertainty_decomposition: dict[str, Any] = Field(default_factory=dict)

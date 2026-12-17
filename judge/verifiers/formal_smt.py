@@ -1,7 +1,7 @@
 """Formal SMT verifier — Z3 / CVC5 on decidable fragments.
 
-Design §4.6: "Formal in the MVP = SMT (Z3 / CVC5) + CAS (SymPy / Mathematica).
-Lean autoformalization is async-only and gated to Stage 8+."
+"Formal" here means SMT (Z3) + CAS (SymPy). Lean autoformalization is not
+implemented (config/default.yaml::feature_flags.lean_autoformalization: false).
 
 This verifier tries Z3 first for the claim's decidable fragment (linear
 arithmetic over integers and reals, bitvectors, arrays), falling back to the
@@ -10,7 +10,7 @@ arithmetic over integers and reals, bitvectors, arrays), falling back to the
     * The claim's expressions contain a construct Z3 cannot handle
       (e.g., transcendentals, unbounded quantifiers in an undecidable way).
 
-The fallback is deliberate: §4.6 says "formal" coverage is narrow, and we
+The fallback is deliberate: "formal" coverage is narrow, and we
 prefer to return a CAS answer over giving up. The verifier's `verifier_id`
 reports which engine actually decided the claim — `formal_smt:z3` or
 `formal_smt:cas_fallback`.

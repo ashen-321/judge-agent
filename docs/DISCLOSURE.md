@@ -1,7 +1,6 @@
-# Disclosure Policy (v5)
+# Disclosure Policy
 
-Per `judge_agent_deplyoy_4.md §TRUST / §TRANSPARENCY EXTENSIONS`.
-Configured in `config/disclosure.yaml`; enforced by
+Which verdict fields each audience can see. Configured in `config/disclosure.yaml`; enforced by
 `judge/verdict/disclosure.py::DisclosureRedactor`.
 
 ## Three tiers

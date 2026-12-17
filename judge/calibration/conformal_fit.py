@@ -1,9 +1,9 @@
-"""Fit conformal quantile tables (design §6.3, §A.3 steps 4-5).
+"""Fit conformal quantile tables.
 
 Produces :class:`judge.calibration.ConformalQuantileTable` populated for
 the alpha set declared in config/default.yaml::calibration.alpha_targets.
 
-Two flavors (deploy §CORE BEHAVIORS 3 -- both required):
+Two flavors (both required):
 
   1. **Regression conformal on S.** Nonconformity ``alpha_j = |S_j - y_j|``
      on calibration items; threshold at the (n+1)(1-alpha)/n quantile.

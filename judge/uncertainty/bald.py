@@ -1,4 +1,4 @@
-"""Ensemble BALD aleatoric/epistemic decomposition (design §3.5, §6.4).
+"""Ensemble BALD aleatoric/epistemic decomposition.
 
 The BALD identity (Houlsby 2011; Depeweg 2018; Smith & Gal 2018) is
 
@@ -7,7 +7,7 @@ The BALD identity (Houlsby 2011; Depeweg 2018; Smith & Gal 2018) is
 
 where ``MI = H[bar p] - (1/K) sum_k H[p_k]``.
 
-CAVEAT (design §3.5 and Wimmer/Nguyen/Huellermeier 2023; Mucsanyi/
+CAVEAT (Wimmer/Nguyen/Huellermeier 2023; Mucsanyi/
 Kirchhof/Oh 2024). In our setting {theta_k} is a heterogeneous LLM
 ensemble (different families, prompts, temperatures) rather than a
 proper posterior q(theta), so the "aleatoric" term CONFLATES true label
@@ -17,7 +17,7 @@ noise with model-disagreement artefacts. Report these as
 :func:`judge.uncertainty.perturbation.stability` before routing on
 them. This module returns ``BALDResult.caveat`` as metadata so downstream
 consumers can propagate the caveat string into the verdict JSON
-(``uncertainty_decomposition.caveat``, deploy §6.6).
+(``uncertainty_decomposition.caveat``).
 
 Inputs are probability matrices of shape (K, L) where K is the ensemble
 size and L is the number of discrete label classes. Probabilities along

@@ -1,6 +1,6 @@
 """Logical soundness verifier — mistake-injection probe + fallacy scan.
 
-Design §5.1 Axis 1: check claim–subclaim entailment, run a mistake-injection
+Axis 1 (logical): check claim–subclaim entailment, run a mistake-injection
 probe, and fallacy-scan the claim text. Routed to the "strong_reasoning"
 capability class via `LLMProvider`.
 

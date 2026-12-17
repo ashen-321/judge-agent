@@ -1,15 +1,14 @@
 """Decomposer: extract atomic, typed claims from the canonical artifact.
 
-Design §4.2 step 3 / §4.4 "Atomic claim extraction" routing rule:
+"Atomic claim extraction" routing rule:
   - Strong instruction-following model, low temperature, schema-constrained output.
   - Deterministic: temperature=0.0, schema-forced JSON.
 
 The decomposer accepts a judge.providers.base.LLMProvider rather than a
-hard-coded model — this matches the design's "routing is capability-class,
-not vendor-class" rule.
+hard-coded model — routing is by capability class, not by vendor.
 
 Each Claim emitted carries the SubmissionProvenance the ingestor produced:
-orchestrator precondition will reject unattributed claims (v5 §TRUST).
+orchestrator precondition will reject unattributed claims.
 
 v1 parser is JSON-schema constrained and forgiving — if the provider returns
 malformed JSON, we fall back to single-claim extraction so judge() can still
@@ -248,7 +247,7 @@ def _degenerate_dag(canonical_text: str, submission: SubmissionProvenance) -> Cl
 def prune_redundant(dag: ClaimDAG) -> ClaimDAG:
     """Drop duplicate-text claims, keep the earliest occurrence.
 
-    Simple near-duplicate guard used by the orchestrator per §4.2.
+    Simple near-duplicate guard used by the orchestrator.
     """
     seen: set[str] = set()
     kept: list[Claim] = []

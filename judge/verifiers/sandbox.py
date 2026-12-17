@@ -1,6 +1,6 @@
 """Sandboxed code-execution verifier.
 
-Production stack (target, per design §4.7):
+Production stack (target):
     * Isolation: gVisor (user-space kernel) OR Firecracker microVMs.
     * Syscall policy: seccomp-bpf deny-list covering `ptrace`, `mount`,
       `unshare`, and every network syscall (socket, connect, accept, bind,
@@ -11,8 +11,8 @@ Production stack (target, per design §4.7):
       for runtime, writable /work for user output.
     * Images pinned by SHA-256 digest (never by tag).
     * Managed alternatives (E2B, Modal, Daytona, Cloudflare Sandbox) acceptable
-      for Stages 1–3; evaluate self-hosted Firecracker at Stage 5+ when volume
-      economics demand it.
+      early on; evaluate self-hosted Firecracker when volume economics
+      demand it.
 
 This module exposes a `SandboxRunner` abstract interface plus a best-effort
 `LocalSubprocessSandbox` fallback for local dev and CI. The local sandbox:
@@ -29,7 +29,7 @@ This module exposes a `SandboxRunner` abstract interface plus a best-effort
 
 The local path is a FALLBACK: it does NOT provide true kernel-level isolation.
 Production deployments MUST swap in `GVisorSandbox` / `FirecrackerSandbox` —
-those are stubbed here with `NotImplementedError` and a pointer to §4.7.
+those are stubbed here with `NotImplementedError`.
 """
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ class SandboxRunner(abc.ABC):
 
 
 class GVisorSandbox(SandboxRunner):  # pragma: no cover — production stub
-    """gVisor-backed sandbox runner. See design §4.7 for the full stack spec."""
+    """gVisor-backed sandbox runner (stub; see the module docstring for the target stack)."""
 
     def run_python(
         self,
@@ -116,7 +116,7 @@ class GVisorSandbox(SandboxRunner):  # pragma: no cover — production stub
 
 
 class FirecrackerSandbox(SandboxRunner):  # pragma: no cover — production stub
-    """Firecracker-microVM sandbox runner. See design §4.7."""
+    """Firecracker-microVM sandbox runner (stub)."""
 
     def run_python(
         self,

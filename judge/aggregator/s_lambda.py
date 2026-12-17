@@ -1,4 +1,4 @@
-"""Uncertainty-penalized aggregate S_lambda (design §5.1b).
+"""Uncertainty-penalized aggregate S_lambda.
 
 `S_lambda = sum_i w_i * s_i * (1 - lambda * u_i)`, a risk-adjusted
 weighted sum used as the secondary aggregate. The agreement invariant
@@ -36,7 +36,7 @@ def s_lambda_aggregate(
     lam: float = _DEFAULT_LAMBDA_SEED,
     correlation: np.ndarray | None = None,
 ) -> SLambdaResult:
-    """Compute S_lambda and U per §5.1b.
+    """Compute S_lambda and U.
 
     Parameters
     ----------
@@ -48,7 +48,7 @@ def s_lambda_aggregate(
         Profile weights w_i, normalized so sum = 1. If unnormalized they
         are normalized here.
     lam : float
-        Risk-aversion knob; default 0.3 per spec.
+        Risk-aversion knob; default seed 0.3.
     correlation : np.ndarray | None, shape (n, n)
         Pearson correlation R of axis residuals. If None, defaults to
         identity (treating axes as uncorrelated for uncertainty).
@@ -107,13 +107,13 @@ def agreement_invariant(
 ) -> dict[str, float | bool]:
     """Compute |top_p_ord - sigma(S_lambda)| and the pass/fail flag.
 
-    The spec maps S_lambda through a sigmoid to make it comparable to
+    The agreement invariant maps S_lambda through a sigmoid to make it comparable to
     the ordinal head's top-label probability. We use the identity
     sigmoid here: S_lambda in [0, 1] is already a probability-shaped
     scalar, and sigmoid(logit(S_lambda)) = S_lambda when we treat
     S_lambda itself as the implied probability. Production overrides
     this with the calibration artifact's temperature-scaled transform
-    if one is provided. See §5.1b agreement invariant.
+    if one is provided.
     """
     diff = abs(float(top_p_ordinal) - float(s_lambda))
     return {

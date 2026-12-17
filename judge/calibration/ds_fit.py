@@ -1,10 +1,10 @@
-"""Dawid-Skene fit decision + thin wrapper (design §B.7, §2.4).
+"""Dawid-Skene fit decision + thin wrapper.
 
 Pure Dawid-Skene vs. ESS-scaling is a CALIBRATION-TIME decision; this
 module owns the transition rule:
 
   Promote DS over ESS-scaling only when ALL THREE hold
-  (§B.7, rechecked at every recalibration event):
+  (rechecked at every recalibration event):
 
     1. N_cal >= 5_000 AND per-(i, h, l) cell count >= 20 after
        discretization.
@@ -35,7 +35,7 @@ _LOGGER = structlog.get_logger(__name__)
 
 @dataclass(frozen=True)
 class DSGateReport:
-    """Outcome of the §B.7 transition test."""
+    """Outcome of the ESS -> DS transition test."""
 
     promoted: bool
     n_cal_ok: bool
@@ -59,7 +59,7 @@ def check_transition_gates(
     cell_count_min: int = 20,
     nat_gap_min: float = 2.0,
 ) -> DSGateReport:
-    """Run all three gates from §B.7 and produce a structured decision.
+    """Run all three transition gates and produce a structured decision.
 
     Parameters
     ----------
@@ -141,7 +141,7 @@ def fit_dawid_skene(
     max_iters: int = 200,
     discretization_edges: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Fit the Simpson-2013 DS variant by supervised EM (design §B).
+    """Fit the Simpson-2013 DS variant by supervised EM.
 
     Delegates to ``judge.aggregator.dawid_skene.DawidSkene.fit``. Imported
     lazily so tests that never trip DS do not require the aggregator
@@ -155,7 +155,7 @@ def fit_dawid_skene(
     truth_labels:
         Shape ``(N_cal,)`` of known ground-truth ``H^{(n)} in {0, 1}``.
     n_regimes:
-        L in §B.1; default 3, search cap is min(5, k-1).
+        Number of latent regimes L; default 3, search cap is min(5, k-1).
 
     Returns
     -------

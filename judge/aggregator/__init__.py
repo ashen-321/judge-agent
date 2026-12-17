@@ -1,10 +1,10 @@
-"""Aggregator package (design §2.4, §5.1, §5.2).
+"""Aggregator package.
 
 Top-level entry points:
 - `aggregate(blackboard, policy)` — full per-axis aggregation producing
   `list[AxisScore]`.
-- `ess_scaling.aggregate_logits(...)` — default ESS path (§2.4).
-- `dawid_skene.aggregate_logits(...)` — DS path, promoted per §B.7.
+- `ess_scaling.aggregate_logits(...)` — default ESS path.
+- `dawid_skene.aggregate_logits(...)` — DS path, promoted when the DS transition gates pass.
 
 Every numeric threshold in this package is a seed that is overridden by
 values loaded from a `CalibrationArtifact` at runtime. Raw numbers in the

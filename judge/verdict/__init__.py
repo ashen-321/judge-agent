@@ -1,4 +1,4 @@
-"""Verdict package (design Appendix A, §5.2, §6.3; deploy §VERDICT OUTPUT, §TRANSPARENCY).
+"""Verdict package.
 
 Public surface:
 - `ordinal_head.OrdinalHead` — proportional-odds cumulative-link model

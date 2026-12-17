@@ -61,7 +61,7 @@ With uncorrelated channels Σ=I, N_eff ≈ k; with fully correlated
 channels, N_eff → 1.
 
 Used in the aggregator to prevent over-counting redundant evidence
-(§2.4). Falls below 2 → low_effective_channels abstention.
+(`judge/aggregator/ess_scaling.py`). Falls below 2 → low_effective_channels abstention.
 
 ## <a id="ood"></a>Out-of-distribution (OOD)
 
@@ -74,9 +74,10 @@ On OOD: widen CP interval, tighten α, recommend human review.
 ## <a id="dawid-skene"></a>Dawid–Skene (DS) aggregator
 
 A hierarchical latent-truth model with per-channel confusion matrices
-and a shared discrete latent regime (Appendix B). Activated when the
-calibration set is large enough (§B.7 gate: ≥5,000 items and DS beats
-ESS-scaling by >2 nats/item on held-out CV).
+and a shared discrete latent regime (`judge/aggregator/dawid_skene.py`).
+Activated when the calibration set is large enough (gate in
+`judge/calibration/ds_fit.py`: ≥5,000 items and DS beats ESS-scaling by
+>2 nats/item on held-out CV).
 
 Until then, the simpler ESS-scaling aggregator is used.
 

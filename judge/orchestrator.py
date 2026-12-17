@@ -1,6 +1,6 @@
-"""judge() loop — design §4.2 pseudocode made concrete.
+"""judge() loop: ingest, decompose, verify, debate, aggregate, emit.
 
-Non-negotiable behaviors enforced here (v5 §CORE BEHAVIORS):
+Non-negotiable behaviors enforced here:
   - Every Claim entering the verifier panel MUST carry SubmissionProvenance.
     Unattributed claims raise UnattributedClaimError before any verifier runs.
   - No network at verify time: any verifier declaring `requires_network=True`
@@ -19,6 +19,7 @@ cluster). The orchestrator only drives the pipeline and calls the emitter.
 from __future__ import annotations
 
 import hashlib
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -54,7 +55,7 @@ log = structlog.get_logger(__name__)
 # Errors
 # =============================================================================
 class UnattributedClaimError(RuntimeError):
-    """A Claim arrived without SubmissionProvenance. v5 §TRUST precondition."""
+    """A Claim arrived without SubmissionProvenance (trust precondition)."""
 
 
 class NetworkAtVerifyTimeError(RuntimeError):
@@ -66,7 +67,7 @@ class NetworkAtVerifyTimeError(RuntimeError):
 # =============================================================================
 @dataclass
 class Budget:
-    """Per-verdict budget. The hard cap is 2× profile SLO (v5 OPERATIONS)."""
+    """Per-verdict budget. The hard cap is 2× profile SLO."""
 
     token_budget: int = 250_000
     wall_clock_seconds: float | None = None
@@ -116,12 +117,12 @@ class Policy:
 
 @dataclass
 class Context:
-    """Per-invocation context. Matches the design's `Context(trace_id, budget, policy)`."""
+    """Per-invocation context: `Context(trace_id, budget, policy)`."""
 
     trace_id: str
     budget: Budget
     policy: Policy
-    code_version: str = "0.5.0"
+    code_version: str = "0.11.0"
     now: datetime = field(default_factory=lambda: datetime.now(tz=timezone.utc))
     adversarial_flag: bool = False
 
@@ -148,7 +149,7 @@ def convergence(blackboard: Blackboard, policy: Policy) -> bool:
 def compute_idempotency_key(
     artifact_hash: str, policy_id: str, calibration_set_id: str
 ) -> str:
-    """IDEM key per v5 OPERATIONS."""
+    """Idempotency key over (artifact_hash, policy_id, calibration_set_id)."""
     payload = f"{artifact_hash}|{policy_id}|{calibration_set_id}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
@@ -195,6 +196,42 @@ def _check_no_network_verifiers(
 # =============================================================================
 # Verifier execution (parallel panel + targeted sweep)
 # =============================================================================
+def _record_verifier_metrics(
+    verifier_id: str, profile: str, seconds: float, exc: Exception | None
+) -> None:
+    """Best-effort Prometheus recording; never fails a verifier run."""
+    try:
+        from judge.observability.metrics import get_metrics  # noqa: PLC0415
+
+        m = get_metrics()
+        m.verifier_latency.labels(verifier_id=verifier_id, profile=profile).observe(seconds)
+        m.verifier_invocations.labels(verifier_id=verifier_id, profile=profile).inc()
+        if exc is not None:
+            m.inc_verifier_error(verifier_id, type(exc).__name__, profile)
+    except Exception as err:  # noqa: BLE001
+        log.warning("metrics.verifier_record_failed", error=str(err))
+
+
+def _record_verdict_metrics(verdict: Any, profile: str, seconds: float) -> None:
+    """Best-effort Prometheus recording of an emitted verdict."""
+    try:
+        from judge.observability.metrics import get_metrics  # noqa: PLC0415
+
+        m = get_metrics()
+        m.observe_verdict_latency(profile, seconds)
+        label = getattr(getattr(verdict, "verdict", None), "label", None)
+        label = str(getattr(label, "value", label))
+        abstained = bool(getattr(getattr(verdict, "abstention", None), "recommended", False))
+        m.inc_verdict_emitted(profile, label, abstained)
+        for axis in getattr(verdict, "axes", None) or []:
+            m.observe_axis(str(axis.axis), profile, float(axis.score))
+        consensus = getattr(getattr(verdict, "jury", None), "actual_consensus", None)
+        if consensus is not None:
+            m.observe_jury_agreement(profile, float(consensus))
+    except Exception as err:  # noqa: BLE001
+        log.warning("metrics.verdict_record_failed", error=str(err))
+
+
 def _run_verifier_safe(
     verifier: _VerifierLike,
     claim: Claim,
@@ -202,9 +239,13 @@ def _run_verifier_safe(
     ctx: Context,
 ) -> None:
     """Run one verifier; degrade on exception instead of failing."""
+    verifier_id = getattr(verifier, "verifier_id", "<unknown>")
+    profile = str(getattr(ctx.policy, "policy_id", "default"))
+    t0 = time.perf_counter()
     try:
         result = verifier.run(claim, blackboard, ctx)
     except Exception as exc:  # circuit-breaker-equivalent
+        _record_verifier_metrics(verifier_id, profile, time.perf_counter() - t0, exc)
         log.warning(
             "verifier.degraded",
             verifier_id=getattr(verifier, "verifier_id", "<unknown>"),
@@ -232,6 +273,7 @@ def _run_verifier_safe(
             )
         )
         return
+    _record_verifier_metrics(verifier_id, profile, time.perf_counter() - t0, None)
     blackboard.add_verifier_result(result)
     ctx.budget.add_tokens(result.cost_tokens)
 
@@ -244,7 +286,7 @@ def _fanout(
 ) -> None:
     """Run the full (claim × verifier) cartesian in parallel.
 
-    Design §4.5 — the verifier panel is embarrassingly parallel per claim
+    The verifier panel is embarrassingly parallel per claim
     AND per verifier, because every verifier is idempotent and deposits
     into a thread-safe `Blackboard`. We cap concurrency at
     `JUDGE_VERIFIER_PARALLELISM` (default 16) to stay polite to remote
@@ -323,7 +365,7 @@ def _fanout(
 def run_parallel_verifiers(
     verifiers: list[_VerifierLike], blackboard: Blackboard, ctx: Context
 ) -> None:
-    """Design §4.5: verifier panel is embarrassingly parallel by claim.
+    """The verifier panel is embarrassingly parallel by claim.
 
     Claims AND per-claim verifiers run concurrently via a thread pool —
     critical when N-juror `LogicalVerifier` fan-out multiplies every
@@ -341,7 +383,7 @@ def run_targeted_verifiers(
     blackboard: Blackboard,
     ctx: Context,
 ) -> None:
-    """Only re-run verifiers on still-contested claims (design §4.2)."""
+    """Only re-run verifiers on still-contested claims."""
     _fanout(disputed, verifiers, blackboard, ctx)
 
 
@@ -372,15 +414,16 @@ def judge(
     source_model_stack: list[str] | None = None,
     submission_ts: datetime | None = None,
     adversarial_flag: bool = False,
-    code_version: str = "0.5.0",
+    code_version: str = "0.11.0",
 ) -> Any:
-    """Execute the §4.2 judge() pseudocode end-to-end.
+    """Execute the judge() loop end-to-end.
 
     Collaborator callables are injected so this function is testable without
     sibling clusters' concrete implementations present.
 
     Returns the Verdict produced by the injected `emit()` callable.
     """
+    t0 = time.perf_counter()
     ctx = Context(
         trace_id=f"trace_{uuid.uuid4().hex}",
         budget=budget,
@@ -447,7 +490,7 @@ def judge(
 
     # --- budget breach short-circuit --------------------------------
     if ctx.budget.exhausted():
-        return _emit_budget_exhausted(
+        verdict = _emit_budget_exhausted(
             ingest=ingest,
             dag=dag,
             policy=policy,
@@ -455,6 +498,8 @@ def judge(
             jury=jury,
             emit=emit,
         )
+        _record_verdict_metrics(verdict, policy.policy_id, time.perf_counter() - t0)
+        return verdict
 
     # --- verifier panel ---------------------------------------------
     run_parallel_verifiers(verifiers, blackboard, ctx)
@@ -516,6 +561,7 @@ def judge(
     )
 
     memory.store(solution, verdict, idem_key, claim_count=len(dag.claims))
+    _record_verdict_metrics(verdict, policy.policy_id, time.perf_counter() - t0)
     return verdict
 
 
@@ -528,7 +574,7 @@ def _emit_budget_exhausted(
     jury,
     emit: Callable[..., Any],
 ) -> Any:
-    """Emit a minimal verdict flagging BUDGET_EXHAUSTED per v5 §OPERATIONS.
+    """Emit a minimal verdict flagging BUDGET_EXHAUSTED.
 
     The emitter is still responsible for hashing/signing/disclosure; the
     orchestrator here only hands it the degenerate state.

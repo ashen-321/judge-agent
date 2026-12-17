@@ -1,4 +1,4 @@
-"""Pydantic models for Judge Agent §4.3 data contracts + v5 extensions."""
+"""Pydantic models for the Judge Agent data contracts."""
 from schemas.claim import Claim, ClaimDAG, ClaimStatus, ClaimType
 from schemas.evidence import Evidence, EvidenceSourceType, VerifierResult, VerifierStatus
 from schemas.jury import CaseDescriptor, ConstructionRationale, Jury

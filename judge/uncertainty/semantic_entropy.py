@@ -1,13 +1,12 @@
-"""Semantic-entropy clustering (Farquhar 2024 / design Appendix C).
+"""Semantic-entropy clustering (Farquhar 2024).
 
 Measures uncertainty in MEANING space, not token space: cluster
 paraphrase-equivalent samples under bidirectional NLI entailment, then
 compute Shannon entropy over the cluster distribution.
 
-Design hooks (§C.9 invariants):
+Design hooks (C.9 invariants):
   - NLI model+revision pinned at calibration time. A revision mismatch at
-    inference is a HARD ABORT (``NLIVersionMismatch``) per
-    deploy §CORE BEHAVIORS 2.
+    inference is a HARD ABORT (``NLIVersionMismatch``).
   - tau_ent is LEARNED on a labeled paraphrase-equivalence validation
     split (default 0.5 is the population optimum, not a freeze).
   - Single-linkage agglomerative clustering on bidirectional-entailment
@@ -16,7 +15,7 @@ Design hooks (§C.9 invariants):
   - Sample-pair NLI lookups are cached by ``(sample_i_hash, sample_j_hash)``
     so recurrent calls are cheap.
   - Fallback path on NLI unavailable: string-canonicalization self-
-    consistency entropy (§C.8). Flagged ``sem_ent_method='string_fallback'``.
+    consistency entropy. Flagged ``sem_ent_method='string_fallback'``.
 
 This module has NO torch dependency; the real DeBERTa-v3 NLI loads via
 ``transformers`` in a separate runtime path gated by env vars. In tests
@@ -67,7 +66,7 @@ class Sample:
 class SemEntParams:
     """Clustering + weighting knobs (all learned, not hard-coded).
 
-    Defaults match §C.1-§C.4 but the trainer must override these from
+    These are defaults, but the trainer must override these from
     the loaded :class:`judge.calibration.CalibrationArtifact`.
     """
 
@@ -106,7 +105,7 @@ class SemEntResult:
     degraded:
         True when K < 2 or an operational anomaly degrades the signal.
     ambiguous_pair_fraction:
-        Fraction of pairs with |p_ent - tau_ent| < 0.05 (§C.5 threshold
+        Fraction of pairs with |p_ent - tau_ent| < 0.05 (threshold
         boundary). Surfaced for monitor.py drift watches.
     nli_calls:
         Count of NLI inferences (uncached + cached) for cost tracking.
@@ -205,7 +204,7 @@ def _split_weakest_edge(
     tau_ent: float,
     purity_min: float,
 ) -> list[list[int]]:
-    """Purity guard split (§C.3).
+    """Purity guard split.
 
     Recursively remove the weakest bidirectional edge until every
     component either satisfies purity_min or collapses to a singleton.
@@ -282,7 +281,7 @@ def _bidir_entail_clusters(
         for j in range(i + 1, K):
             p_ij = pair_scores.get((i, j), 0.0)
             p_ji = pair_scores.get((j, i), 0.0)
-            # Ambiguous pair tracking (§C.5)
+            # Ambiguous pair tracking
             if (
                 abs(p_ij - params.tau_ent) < 0.05
                 and abs(p_ji - params.tau_ent) < 0.05
@@ -308,7 +307,7 @@ def _cluster_probs(
     samples: list[Sample],
     weighting: str,
 ) -> list[float]:
-    """Assign probability mass to clusters (§C.4).
+    """Assign probability mass to clusters.
 
     - ``uniform``: P(c) = |c| / K
     - ``length_normalized``: P(c) ∝ sum_{y∈c} exp((1/|y|) log p(y))
@@ -319,7 +318,7 @@ def _cluster_probs(
 
     if weighting == "length_normalized":
         # If any sample in any cluster lacks seq_logprob, silently fall
-        # back to uniform (documented in Appendix C.4).
+        # back to uniform.
         missing = any(
             s.seq_logprob is None or s.token_len is None or s.token_len <= 0
             for s in samples
@@ -371,7 +370,7 @@ def semantic_entropy(
         Generated samples. If K=0 returns degraded mode.
     nli:
         Pinned NLI client (bidirectional-entailment scorer). If None or
-        ``nli.healthy() is False``, fall back to §C.8 string
+        ``nli.healthy() is False``, fall back to string
         canonicalisation entropy.
     params:
         Learned clustering knobs from the calibration artifact.
@@ -380,7 +379,7 @@ def semantic_entropy(
         ``(sample_i_hash, sample_j_hash)``.
     calibration_nli_revision:
         When set, the nli.revision must match exactly; otherwise we
-        raise :class:`NLIVersionMismatch` (deploy §CORE BEHAVIORS 2).
+        raise :class:`NLIVersionMismatch`.
 
     Returns
     -------
@@ -389,7 +388,7 @@ def semantic_entropy(
     """
     K = len(samples)
 
-    # §C.5 K=1 degraded mode.
+    # K=1 degraded mode.
     if K == 0:
         return SemEntResult(
             H=0.0,
@@ -413,7 +412,7 @@ def semantic_entropy(
             notes={"reason": "K=1"},
         )
 
-    # NLI availability check + version pinning (§C.9.4).
+    # NLI availability check + version pinning (C.9.4).
     if nli is not None and nli.healthy():
         if (
             calibration_nli_revision is not None
@@ -425,7 +424,7 @@ def semantic_entropy(
             )
         return _nli_path(samples, nli, params, nli_cache)
 
-    # §C.8 fallback.
+    # String-canonicalization fallback.
     return _string_fallback_entropy(samples, params)
 
 
@@ -441,7 +440,7 @@ def _nli_path(
     probs = _cluster_probs(clusters, samples, params.weighting)
     H = _shannon(probs)
     H_norm = H / math.log(len(samples)) if len(samples) > 1 else 0.0
-    # §C.9.1 bounds check (defensive).
+    # C.9.1 bounds check (defensive).
     if H_norm < -_LOG_K_EPS or H_norm > 1.0 + _LOG_K_EPS:
         _LOGGER.warning(
             "sem_ent.norm.out_of_bounds", H_norm=H_norm, K=len(samples)
@@ -460,7 +459,7 @@ def _nli_path(
     )
 
 
-# --- Fallback (§C.8) ------------------------------------------------------
+# --- Fallback -------------------------------------------------------------
 
 _WS_RE = re.compile(r"\s+")
 
@@ -485,7 +484,7 @@ def _string_fallback_entropy(
     samples: list[Sample],
     params: SemEntParams,
 ) -> SemEntResult:
-    """Normalized-string self-consistency entropy (§C.8)."""
+    """Normalized-string self-consistency entropy."""
     by_hash: dict[str, list[int]] = {}
     for i, s in enumerate(samples):
         canon = _canonicalize(s.text)

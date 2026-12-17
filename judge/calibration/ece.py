@@ -1,9 +1,9 @@
-"""Calibration-error metrics (design §6.1).
+"""Calibration-error metrics.
 
 Three estimators of expected calibration error:
 
   * :func:`binned_ece` -- standard M-bin equal-mass ECE. Dashboard only;
-    NEVER a release gate (design §6.1: Kumar 2019 + Roelofs 2022 show it
+    NEVER a release gate (Kumar 2019 + Roelofs 2022 show it
     is a biased, variance-heavy estimator).
   * :func:`debiased_ece` -- Kumar/Liang/Ma 2019 bias-corrected estimator;
     this is the RELEASE-GATE scalar.
@@ -66,7 +66,7 @@ def binned_ece(
         Indicator of whether the top-label prediction matched ground
         truth for each item; shape ``(n,)``, values 0/1.
     n_bins:
-        Number of equal-mass bins (default 15 per design §6.1).
+        Number of equal-mass bins (default 15).
 
     Returns
     -------
@@ -155,7 +155,7 @@ def class_wise_ece(
     *,
     n_bins: int = 15,
 ) -> float:
-    """Per-class ECE averaged across classes (design §6.1, CECE).
+    """Per-class ECE averaged across classes (CECE).
 
     Parameters
     ----------

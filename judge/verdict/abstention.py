@@ -1,4 +1,4 @@
-"""Abstention detection + Jinja2 rendering (deploy §TRANSPARENCY EXTENSIONS).
+"""Abstention detection + Jinja2 rendering.
 
 The enum `AbstentionReason` in `schemas/verdict.py` is the closed
 taxonomy. This module contains the detection logic and renders the

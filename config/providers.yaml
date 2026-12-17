@@ -204,7 +204,7 @@ registry:
     cost_per_1m_out: 0.30
     drift_canary_prompt_id: canonical_v1
 
-# Fallback chains by capability class (§4.4). Router picks left-to-right
+# Fallback chains by capability class. Router picks left-to-right
 # on rate-limit / 5xx / timeout / circuit-breaker-open.
 #
 # Priority: mantle (tier 1) → runtime (tier 2) → external (tier 3)

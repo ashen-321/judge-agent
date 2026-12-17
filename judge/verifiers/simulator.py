@@ -1,6 +1,6 @@
 """Feasibility simulator — resource/timeline accounting.
 
-Design §5.1 Axis 5 "Feasibility": does the proposal fit declared resources?
+Axis 5 "Feasibility": does the proposal fit declared resources?
 Verifies claims by comparing `declared_constraints` on the Solution object
 with declared costs inside the claim text.
 
@@ -13,7 +13,7 @@ aggregate declared budget.
 
 This is deliberately arithmetic-only. A production simulator would model
 hardware throughput, queueing, dependency graphs, and calendar time —
-noted as §5.1's "Pitfalls: Optimistic resource estimates."
+the main pitfall here is optimistic resource estimates.
 """
 from __future__ import annotations
 

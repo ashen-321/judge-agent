@@ -1,4 +1,4 @@
-"""Proportional-odds cumulative-link ordinal head (design Appendix A).
+"""Proportional-odds cumulative-link ordinal head.
 
 Implements the Tier-3 verdict head:
 
@@ -9,7 +9,7 @@ Implements the Tier-3 verdict head:
 Fit is L2-regularized MLE via `scipy.optimize.minimize` with analytical
 gradients for efficiency. Class-balanced weights protect the rare
 `Likely_Flawed` class; temperature scaling is a separate optimization
-on the val split per §A.3.
+on the val split.
 
 A.5 invariants are enforced at fit time and surfaced via `validate()`:
 1. theta_1 < theta_2 < theta_3.
@@ -44,10 +44,9 @@ AXES_ORDER: tuple[str, ...] = (
 
 
 def featurize(axes: dict[str, dict[str, float]], meta: dict[str, float]) -> np.ndarray:
-    """Build the ordinal head's feature vector (§A.1).
+    """Build the ordinal head's feature vector.
 
-    Per the spec's own caveat, the "27" in the design text is stale;
-    `featurize` is the single source of truth. Current layout (length = 29):
+    `featurize` is the single source of truth for the feature layout. Current layout (length = 29):
     - s_1..s_8 (8)
     - u_1..u_8 (8)
     - r_1..r_8 (8)
@@ -78,7 +77,7 @@ FEATURE_DIM = 8 * 3 + 5  # = 29
 class OrdinalFitConfig:
     """Fit-time configuration; all values are seeds learned during fit."""
 
-    # L2 penalty (C = 1/reg_lambda); default seeds from the spec A.3.
+    # L2 penalty (C = 1/reg_lambda); default seeds.
     reg_lambda: float = 1.0  # seed only; learned value loaded from calibration artifact
     # Number of outer restarts; useful for non-convex refactors.
     n_restarts: int = 3  # seed only; learned value loaded from calibration artifact

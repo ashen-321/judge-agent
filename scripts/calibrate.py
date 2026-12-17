@@ -4,9 +4,26 @@ Thin wrapper over ``judge.calibration.trainer.calibrate_all()``. Retained as a
 separate script so operators don't need to know the module path.
 
 Usage:
-    python -m scripts.calibrate --raw calibration/raw --out config/calibration
-    python -m scripts.calibrate --raw calibration/raw --out config/calibration \
-                                --profile standard_research
+    python -m scripts.calibrate --raw <labeled_jsonl_dir> --out <calibration_root> \
+        --nli-revision <pinned_nli_revision>
+    python -m scripts.calibrate --raw calibration/raw --out calibration \
+        --nli-revision <pinned_nli_revision> --seed 0
+
+``--nli-revision`` is required in practice: release gate C.9.4 rejects an
+artifact with an empty NLI revision.
+
+Outputs (the layout ``judge.calibration.loader`` reads, so point ``--out`` at
+``$JUDGE_CALIBRATION_ROOT``, default ``./calibration``):
+    <out>/<calibration_set_id>/artifact.json  canonical JSON of the fitted
+                                              artifact plus its signature
+                                              (``signature_bytes`` hex,
+                                              ``signing_key_id``, ``signed_at``)
+    <out>/keys/                               FileKMSBackend signing keys
+
+Load it with ``JUDGE_CALIBRATION_ID=<calibration_set_id>``, or promote it with
+``scripts/rollout_calibration.py --new <calibration_set_id>``. A release-gate
+failure raises ``CalibrationInvariantError`` from ``calibrate_all()`` and no
+artifact is written (the ``keys/`` dir may already have been bootstrapped).
 """
 from __future__ import annotations
 
@@ -19,9 +36,19 @@ from pathlib import Path
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="End-to-end calibration pipeline.")
     parser.add_argument("--raw", type=Path, required=True, help="Directory of labeled JSONL items.")
-    parser.add_argument("--out", type=Path, required=True, help="Calibration artifact output dir.")
-    parser.add_argument("--profile", type=str, default=None)
+    parser.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="Calibration root ($JUDGE_CALIBRATION_ROOT); the artifact goes to <out>/<id>/.",
+    )
     parser.add_argument("--seed", type=int, default=0, help="Random seed for calibration.")
+    parser.add_argument(
+        "--nli-revision",
+        default="",
+        help="Pinned NLI model revision recorded on the artifact (release gate C.9.4 "
+        "fails if empty).",
+    )
     parser.add_argument(
         "--refuse-on-gate-fail",
         action="store_true",
@@ -32,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         from judge import __version__
+        from judge.calibration.loader import signed_bundle_bytes
         from judge.calibration.trainer import (
             CalibrationConfig,
             calibrate_all,
@@ -64,19 +92,32 @@ def main(argv: list[str] | None = None) -> int:
     signer = VerdictSigner(kms_backend=kms)
 
     # Build config
-    config = CalibrationConfig(code_version=__version__, seed=args.seed)
+    config = CalibrationConfig(
+        code_version=__version__, seed=args.seed, nli_revision=args.nli_revision
+    )
 
     # Run pipeline
     result = calibrate_all(items, signer, config)
 
-    # Write bundle
-    bundle_path = args.out / "calibration_bundle.bin"
-    bundle_path.write_bytes(result.bundle_bytes)
+    # Write <out>/<id>/artifact.json: the signed canonical payload + signature.
+    art = result.artifact
+    record = json.loads(result.bundle_bytes)
+    record["signature_bytes"] = art.signature_bytes.hex()
+    record["signing_key_id"] = art.signing_key_id
+    record["signed_at"] = art.signed_at.isoformat() if art.signed_at else None
+    if signed_bundle_bytes(record) != result.bundle_bytes:
+        print("artifact.json would not reproduce the signed bytes; not writing.", file=sys.stderr)
+        return 1
+    artifact_dir = args.out / art.calibration_set_id
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    artifact_path = artifact_dir / "artifact.json"
+    artifact_path.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
 
     # Report
     report = {
+        "calibration_set_id": art.calibration_set_id,
         "bundle_sha256": result.bundle_sha256,
-        "bundle_path": str(bundle_path),
+        "artifact_path": str(artifact_path),
         "release_gate_passed": result.release_gate.passed,
         "invariant_failures": result.release_gate.failures,
         "stats": result.release_gate.stats,

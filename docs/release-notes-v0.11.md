@@ -309,7 +309,8 @@ All other env vars unchanged from v0.1.
 - `tests/unit/test_ess_aggregator.py` — 9 tests for the §2.4 aggregator.
 - `docs/code_review_1.md` — the audit that drove this release (saved
   under `~/codes/judge-agent/code_review_1.md` for spec-level context;
-  intentionally separate from the repo-level docs).
+  intentionally separate from the repo-level docs; not included in this
+  repository).
 - `docs/release-notes-v0.11.md` — this file.
 
 ### Deleted
@@ -350,7 +351,7 @@ tests that asserted a raw verifier count (pre-CAS) were updated to set
 
 ## §2 fidelity delta
 
-Per the audit in `code_review_1.md`:
+Per the audit in `code_review_1.md` (not included in this repository):
 
 | § | v0.1 | v0.11 | Δ |
 |---|---|---|---|

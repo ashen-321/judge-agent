@@ -9,7 +9,12 @@ by `judge.wiring_anthropic`:
 
 with required keys `calibration_set_id`, `thresholds`, `reliability_priors`.
 
-KMS verification and numpy tensor loading are follow-ups.
+`scripts/calibrate.py` writes this layout: the trainer's canonical bundle
+payload plus `signature_bytes` (hex), `signing_key_id` and `signed_at`.
+:func:`signed_bundle_bytes` rebuilds the exact bytes that were signed, which
+`scripts/rollout_calibration.py` verifies.
+
+KMS verification at load time and numpy tensor loading are follow-ups.
 """
 from __future__ import annotations
 
@@ -23,6 +28,8 @@ log = logging.getLogger("judge.calibration.loader")
 
 _REQUIRED_TOP_KEYS = ("calibration_set_id", "thresholds", "reliability_priors")
 _REQUIRED_THRESHOLD_KEYS = ("tau_reject", "tau_accept")
+# Fields added to artifact.json after signing; not part of the signed bytes.
+SIGNATURE_KEYS = ("signature_bytes", "signing_key_id", "signed_at")
 
 
 class CalibrationBundleError(ValueError):
@@ -116,6 +123,16 @@ def load_bundle(
         source_path=path,
         extras=extras,
     )
+
+
+def signed_bundle_bytes(raw: dict[str, Any]) -> bytes:
+    """Canonical bytes covered by the artifact signature.
+
+    Mirrors `judge.calibration.trainer._canonical_bytes`: the artifact.json
+    object minus the signature fields, serialized with sorted keys.
+    """
+    payload = {k: v for k, v in raw.items() if k not in SIGNATURE_KEYS}
+    return json.dumps(payload, sort_keys=True).encode("utf-8")
 
 
 def describe_bundle(bundle: LoadedBundle | None) -> dict[str, Any]:

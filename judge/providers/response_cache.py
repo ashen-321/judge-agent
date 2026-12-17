@@ -1,6 +1,6 @@
 """KMS-encrypted tenant-scoped provider response cache.
 
-v5 §TRACEABILITY:
+Traceability:
   - Encrypted at rest with KMS, key per tenant.
   - Retention: PROVIDER_RESPONSE_CACHE_TTL_DAYS (default 30 standard,
     365 safety-critical, 7 quick-screen).
@@ -269,7 +269,7 @@ class JSONLResponseCache(ResponseCache):
                 # Defensive: should never happen given per-tenant files.
                 return None
             if rec.expires_at < time.time():
-                # Lazy eviction; log with verdict_hash as spec requires.
+                # Lazy eviction; log with the verdict_hash it would have served.
                 logger.info(
                     "response_cache.expired_on_read",
                     key=key,

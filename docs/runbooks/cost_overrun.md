@@ -14,24 +14,25 @@ Source: `config/alerts/cost_budgets.yaml`.
 ## Diagnose
 
 ```bash
+# /metrics is served by the MCP server (add the bearer header if auth is on).
+# Cost and tenant-cap metrics are registered but not recorded yet
+# (docs/GETTING_STARTED.md §9); judge_verdict_emitted_total is.
 # Current cost per verdict per profile
-curl -s localhost:9464/metrics | grep judge_verdict_cost_usd
+curl -s localhost:8085/metrics | grep judge_verdict_cost_usd
 
 # Tenant daily spend
-curl -s localhost:9464/metrics | grep judge_tenant_daily
+curl -s localhost:8085/metrics | grep judge_tenant_daily
 
-# Top cost-drivers
-python scripts/shadow_compare.py --cost-breakdown --window 1h
-
-# Debate-round explosion?
-curl -s localhost:9464/metrics | grep judge_debate_rounds
+# Verdicts / abstentions per profile
+curl -s localhost:8085/metrics | grep judge_verdict_emitted_total
 ```
 
 ## Mitigate
 
 1. **Runaway debate loop.** Per-verdict token cap = 2× profile SLO
    should already have hard-stopped. Check
-   `judge_abstention_reason_count{reason="budget_exhausted"}`; if it's
+   for `budget_exhausted` abstentions (`judge_verdict_emitted_total{abstained="True"}`
+   and `abstention.reason` in the audit log); if it's
    NOT firing while cost is burning, that is a BUG — page `@judge-oncall`.
 2. **Tenant at 85%.** Notify tenant owner; confirm whether to raise the
    cap (`TENANT_<id>_USD_CAP_DAILY`) or let it exhaust.

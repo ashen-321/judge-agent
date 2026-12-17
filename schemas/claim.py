@@ -1,4 +1,4 @@
-"""Typed Claim DAG (design §4.3)."""
+"""Typed Claim DAG."""
 from __future__ import annotations
 
 from enum import Enum
@@ -40,7 +40,7 @@ class Claim(BaseModel):
     status: ClaimStatus = ClaimStatus.PENDING
     load_bearing: bool = False
     salience: float | None = Field(default=None, ge=0.0, le=1.0)
-    # v5 §TRUST: every claim derived from the artifact carries submission
+    # Trust: every claim derived from the artifact carries submission
     # provenance. Claims without provenance tags MUST fail the orchestrator's
     # precondition check — no unattributed claims may reach verifiers.
     submission_provenance: SubmissionProvenance

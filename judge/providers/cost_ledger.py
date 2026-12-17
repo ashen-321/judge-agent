@@ -1,6 +1,6 @@
 """Per-verdict and per-tenant cost accounting.
 
-v5 §OPERATIONS:
+Policy:
   - Per-verdict token cap = 2 × profile token-budget SLO (hard stop → abstain).
   - Per-tenant daily caps from env: TENANT_<id>_TOKEN_CAP_DAILY,
     TENANT_<id>_USD_CAP_DAILY.

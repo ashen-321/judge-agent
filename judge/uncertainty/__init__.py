@@ -1,4 +1,4 @@
-"""Uncertainty decomposition (design §6.4, Appendix C).
+"""Uncertainty decomposition.
 
 Four signals, not two:
   1. Ensemble aleatoric (approx) -- BALD identity

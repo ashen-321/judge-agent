@@ -1,4 +1,4 @@
-"""LLMProvider ABC (deploy §PROVIDERS).
+"""LLMProvider ABC.
 
 All concrete providers (Bedrock Runtime, Bedrock Mantle, Gemini,
 OpenAI-compatible) implement THIS contract. Router and verifier code
@@ -41,11 +41,11 @@ class Completion:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     logprobs: dict[str, float] | None = None
     raw_response: dict[str, Any] = field(default_factory=dict)
-    # v5: cache discipline. An uncached call must set cache_hit=False; the
+    # Cache discipline: An uncached call must set cache_hit=False; the
     # response_cache wrapper flips this when serving from cache.
     cache_hit: bool = False
     cache_ref: str | None = None
-    # v5: propagates to verdict.provenance.provider_response_cache_ref.
+    # Propagates to verdict.provenance.provider_response_cache_ref.
     generated_at: datetime = field(default_factory=datetime.utcnow)
 
 

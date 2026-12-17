@@ -1,4 +1,4 @@
-"""Evidence and VerifierResult contracts (§4.3)."""
+"""Evidence and VerifierResult contracts."""
 from __future__ import annotations
 
 from enum import Enum

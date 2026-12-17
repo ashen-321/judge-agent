@@ -1,4 +1,4 @@
-"""Provenance, signing, and submission-tagging (v5 §TRUST / §TRACEABILITY)."""
+"""Provenance, signing, and submission-tagging."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -27,7 +27,7 @@ class RetrievalPin(BaseModel):
 
 
 class SubmissionProvenance(BaseModel):
-    """v5: every Claim carries this. Unattributed claims fail orchestrator precondition."""
+    """Every Claim carries this. Unattributed claims fail orchestrator precondition."""
 
     submission_id: str
     tenant_id: str

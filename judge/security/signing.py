@@ -1,6 +1,6 @@
 """VerdictSigner: KMS-backed ECDSA-P256 signer for verdict + calibration bundles.
 
-v5 §TRUST invariants enforced here:
+Trust invariants enforced here (see docs/THREATS.md):
   - ECDSA-P256 via KMS (AWS) or local file backend (dev).
   - 90-day rotation. Old keys retained VERIFY-only for 2 rotation windows.
   - After 2 rotation windows (default 180 days), the old key_id is considered
@@ -109,8 +109,9 @@ class VerdictSigner:
     def sign_artifact(self, bundle_bytes: bytes) -> bytes:
         """Sign a calibration artifact bundle. Returns raw DER-encoded signature.
 
-        Used by scripts/calibrate.py when emitting signature.bin alongside
-        the calibration bundle (see deploy doc §CALIBRATION PIPELINE).
+        Called by judge.calibration.trainer.calibrate_all() (step 12), which
+        stores the result on the in-memory artifact. scripts/calibrate.py
+        writes it (hex) to ``<root>/<id>/artifact.json``.
         """
         key_id = self._kms.get_key_id()
         # We sign the SHA-256 pre-hash so the signature stays small even

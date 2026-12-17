@@ -1,4 +1,4 @@
-"""Prometheus metrics for every v5 §OBSERVABILITY signal.
+"""Prometheus metrics for every observability signal.
 
 Metric surface (one label set per series):
   - per-axis score histograms                -> judge_axis_score

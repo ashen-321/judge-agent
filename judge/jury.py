@@ -1,10 +1,10 @@
-"""Dynamic jury construction (v5 §DYNAMIC JURY CONSTRUCTION).
+"""Dynamic jury construction.
 
 `build_jury(case, policy)` is a PURE function — given the same inputs it
 produces the same Jury, unit-testable with a deterministic `random.Random(seed)`
 for the temperature schedule.
 
-Rules (from v5 §DYNAMIC JURY CONSTRUCTION):
+Rules:
     * Low complexity + low safety              → n=1, single_pass,     thr=0.5
     * Medium complexity                        → n=3, one_round_debate, thr=0.67
     * High complexity OR high safety           → n=5, DDCR(2),          thr=0.8
@@ -20,7 +20,7 @@ honoring the desired `n_jurors`, and only fall back to a narrower pool when
 the config is understocked.
 
 The persisted `construction_rationale` + `model_family_counts` are written
-onto `Jury` so operators can audit why a case got this panel (§TRANSPARENCY).
+onto `Jury` so operators can audit why a case got this panel.
 """
 from __future__ import annotations
 

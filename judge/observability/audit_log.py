@@ -1,4 +1,4 @@
-"""Hash-chained append-only verdict ledger (v5 §TRUST, §OBSERVABILITY).
+"""Hash-chained append-only verdict ledger.
 
 Contract
 --------

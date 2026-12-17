@@ -229,7 +229,11 @@ def _c_alerts_in_sync() -> tuple[str, str, str]:
 
 
 def _c_calibration_bundle() -> tuple[str, str, str]:
-    root = _repo_root() / "config" / "calibration"
+    # Same root as the runtime loader (judge.wiring_anthropic):
+    # $JUDGE_CALIBRATION_ROOT/<id>/artifact.json, default ./calibration.
+    from judge.calibration.loader import CalibrationBundleError, load_bundle
+
+    root = Path(_env("JUDGE_CALIBRATION_ROOT") or "./calibration")
     active = _env("JUDGE_CALIBRATION_ID")
     raw = root / "raw"
     raw_count = sum(1 for _ in raw.glob("*.jsonl")) if raw.is_dir() else 0
@@ -237,17 +241,20 @@ def _c_calibration_bundle() -> tuple[str, str, str]:
         return WARN, (
             f"no JUDGE_CALIBRATION_ID set; raw inputs: {raw_count} jsonl file(s). "
             "Server emits abstention.reason=calibration_missing."
-        ), "python -m scripts.calibrate --raw config/calibration/raw --out config/calibration"
-    bundle_dir = root / active
-    if not bundle_dir.is_dir():
-        return FAIL, f"JUDGE_CALIBRATION_ID={active} but {bundle_dir} missing", (
+        ), f"python -m scripts.calibrate --raw {raw} --out {root}"
+    try:
+        bundle = load_bundle(active, root=root)
+    except CalibrationBundleError as e:
+        return FAIL, f"bundle {active} invalid: {e}", "re-run scripts.calibrate"
+    if bundle is None:
+        return FAIL, f"JUDGE_CALIBRATION_ID={active} but {root / active / 'artifact.json'} missing", (
             "run scripts.calibrate and scripts.rollout_calibration"
         )
-    expected = ["thresholds.yaml", "metadata.json"]
-    missing = [f for f in expected if not (bundle_dir / f).exists()]
-    if missing:
-        return WARN, f"bundle present but incomplete: missing {missing}", "re-run scripts.calibrate"
-    return PASS, f"bundle {active}/ ok", ""
+    if not bundle.signed:
+        return WARN, f"bundle {active} loaded from {root} but unsigned (dev only)", (
+            "use a signed artifact from scripts.calibrate for production"
+        )
+    return PASS, f"bundle {active} ok (signed) under {root}", ""
 
 
 def _c_signing_config() -> tuple[str, str, str]:

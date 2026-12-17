@@ -2,13 +2,13 @@
 # Numeric thresholds here are seeds only — real values come from the
 # calibration artifact keyed by calibration_set_id.
 
-judge_version: "0.5.0"
+judge_version: "0.11.0"
 
 enabled_profiles:
   - quick_screen
   - standard_research
   - engineering
-  # math_proof and safety_critical are feature-flagged; enable post Stage-5 exit.
+  # math_proof and safety_critical are feature-flagged off.
 
 feature_flags:
   math_proof_profile: false
@@ -29,9 +29,9 @@ policy:
   agreement_invariant_threshold: 0.15  # |ord_prob - sigma(S_lambda)| ≤ 0.15
 
 calibration:
-  root: config/calibration
+  root: ./calibration                  # informational; code reads $JUDGE_CALIBRATION_ROOT (default ./calibration)
   active_id_env: JUDGE_CALIBRATION_ID
-  signature_required: true             # hard abort on signature mismatch (v5)
+  signature_required: true             # hard abort on signature mismatch
   alpha_targets: [0.05, 0.10, 0.15, 0.20]
 
 observability:

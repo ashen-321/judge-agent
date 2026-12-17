@@ -1,4 +1,4 @@
-# Three-tier disclosure policy (v5 §TRUST / §TRANSPARENCY EXTENSIONS).
+# Three-tier disclosure policy (see docs/DISCLOSURE.md).
 # Spec: which fields are VISIBLE per tier. Any field not listed is visible.
 # redactions_applied in the emitted verdict lists the dotted paths masked
 # for the stamped tier; consumers must treat listed fields as ABSENT, not null.

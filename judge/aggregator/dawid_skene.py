@@ -1,19 +1,19 @@
-"""Dawid-Skene hierarchical latent-truth aggregator (design Appendix B, §12).
+"""Dawid-Skene hierarchical latent-truth aggregator.
 
 Simpson-2013 variant: introduce a discrete shared latent factor
 `z in {1,...,L}` capturing correlated-failure regimes. Channels are
 conditionally independent given both `H` (truth) and `z`.
 
 Because H is OBSERVED on the calibration set, EM fits only `z` as
-latent; this is the "supervised DS" stable form. See §B.2.
+latent; this is the "supervised DS" stable form.
 
 Public entry points:
 - `DawidSkeneModel.fit(e, labels)` — EM fit with random restarts,
   Dirichlet smoothing, diagonal-dominance relabel.
 - `DawidSkeneModel.infer(e_star)` — posterior P(H=1 | e*) and joint
-  log-LR (§B.4), plus regime posteriors.
+  log-LR, plus regime posteriors.
 - `aggregate_logits(...)` — stable signature shared with ESS.
-- `ess_vs_ds_gate(...)` — §B.7 three-condition promotion rule.
+- `ess_vs_ds_gate(...)` — three-condition ESS -> DS promotion rule.
 """
 
 from __future__ import annotations
@@ -40,11 +40,11 @@ _DEFAULT_LL_TOL_SEED = 1e-4  # seed only; learned value loaded from calibration 
 class DsParams:
     """Configuration for the DS aggregator at inference.
 
-    - `L`: number of latent regimes (default 3, per §B.1).
+    - `L`: number of latent regimes (default 3).
     - `cap_log_factor`: absolute cap for the joint log-LR.
     - `softcap`: whether to apply tanh soft-cap.
     - `n_channels`, `n_levels`, `bin_edges_per_channel`: discretization
-      metadata for continuous channels (§B.6). `bin_edges_per_channel`
+      metadata for continuous channels. `bin_edges_per_channel`
       is a list of length k, each entry a monotone np.ndarray of bin
       edges that produce `n_levels[i]` discrete levels.
     """
@@ -74,7 +74,7 @@ class _EMArtifact(TypedDict):
 def _discretize(value: float, edges: np.ndarray) -> int:
     """Assign a value to one of len(edges)+1 bins using np.searchsorted.
 
-    edges = [0.2, 0.4, 0.6, 0.8] for the default 5-bin layout in §B.6.
+    edges = [0.2, 0.4, 0.6, 0.8] for the default 5-bin layout.
     Values are clipped to [0, 1] before binning.
     """
     v = float(np.clip(value, 0.0, 1.0))
@@ -86,7 +86,7 @@ class DawidSkeneModel:
     """Supervised Simpson-2013 DS with discrete shared latent.
 
     See `fit` for EM + restarts, `infer` for the inference formula
-    (§B.4), `aggregate_logits` for the stable inter-cluster shim.
+    `aggregate_logits` for the stable inter-cluster shim.
     """
 
     def __init__(self, params: DsParams | None = None) -> None:
@@ -119,7 +119,7 @@ class DawidSkeneModel:
         n_restarts : int
             Random restarts; best (highest log-likelihood) fit is kept.
         max_iters : int
-            Per-restart EM iteration cap (§B.2: hard cap 200).
+            Per-restart EM iteration cap (hard cap 200).
         tol : float
             Relative change in log-likelihood to declare convergence.
         seed : int
@@ -156,7 +156,7 @@ class DawidSkeneModel:
                 pz, pi = self._m_step(e, labels, gamma, L, n_levels, alpha0)
                 # Observed-data LL
                 ll_new = self._observed_log_likelihood(e, labels, pz, pi, L)
-                # §B.9 invariant: monotone non-decreasing; violations > 1e-10 abort.
+                # B.9 invariant: monotone non-decreasing; violations > 1e-10 abort.
                 if ll_new + 1e-10 < ll and it > 0:
                     raise RuntimeError(
                         f"EM non-monotone at iter {it}: "
@@ -229,7 +229,7 @@ class DawidSkeneModel:
         rng: np.random.Generator,
         alpha0: float,
     ) -> tuple[np.ndarray, list[np.ndarray]]:
-        """§B.3 initialization — multiplicative noise on pooled confusion."""
+        """Initialization — multiplicative noise on pooled confusion."""
         pz = np.full((L, 2), 1.0 / L)
         pooled = self._pooled_confusion(e, labels, n_levels)
         pi: list[np.ndarray] = []
@@ -276,7 +276,7 @@ class DawidSkeneModel:
         n_levels: list[int],
         alpha0: float,
     ) -> tuple[np.ndarray, list[np.ndarray]]:
-        """Soft-counted M-step with Dirichlet smoothing (§B.2)."""
+        """Soft-counted M-step with Dirichlet smoothing."""
         n_items, k = e.shape
         # p(z=l | H=h)
         pz = np.zeros((L, 2))
@@ -337,11 +337,11 @@ class DawidSkeneModel:
         pz: np.ndarray,
         pi: list[np.ndarray],
     ) -> tuple[np.ndarray, list[np.ndarray]]:
-        """§B.3: order regimes by non-increasing diagonal dominance.
+        """Order regimes by non-increasing diagonal dominance.
 
         Score regime l by sum_i pi_i^{l}[1, highest_idx] + pi_i^{l}[0, 0].
         We use 'highest vs lowest' level as a proxy for "correct pattern"
-        when outputs are discretized (§B.6); this gives a well-defined
+        when outputs are discretized; this gives a well-defined
         ordering that makes regime id 1 = most-trustworthy.
         """
         L = pz.shape[0]
@@ -365,7 +365,7 @@ class DawidSkeneModel:
     ) -> tuple[float, float, dict[str, float]]:
         """Return (posterior, joint_log_lr, regime_posteriors).
 
-        §B.4 formula, log-sum-exp in both numerator and denominator.
+        Joint log-LR, log-sum-exp in both numerator and denominator.
         """
         if self.artifact is None:
             raise RuntimeError("DawidSkeneModel.infer called before fit")
@@ -390,7 +390,7 @@ class DawidSkeneModel:
         lse_den = _log_sum_exp(log_den)
         log_lr = lse_num - lse_den
 
-        # Soft-cap to be consistent with the ESS path (§B.4 tail).
+        # Soft-cap to be consistent with the ESS path.
         if self.params.softcap:
             # n_eff proxy: use L regimes as the information count; this
             # mirrors ESS's "effective channel count" idea for tau.
@@ -418,7 +418,7 @@ def _log_sum_exp(x: np.ndarray) -> float:
 
 
 # ---------------------------------------------------------------------- #
-# Stable shim for the top-level aggregator (§B.8)
+# Stable shim for the top-level aggregator
 # ---------------------------------------------------------------------- #
 
 
@@ -458,13 +458,13 @@ def aggregate_logits(
 
 
 # ---------------------------------------------------------------------- #
-# §B.7 promotion gate
+# ESS -> DS promotion gate
 # ---------------------------------------------------------------------- #
 
 
 @dataclass
 class DsEssGateEvaluation:
-    """Three-condition check, §B.7."""
+    """Three-condition ESS -> DS promotion check."""
 
     n_cal_ok: bool
     held_out_ll_delta: float  # DS - ESS, averaged over folds
@@ -490,9 +490,9 @@ def ess_vs_ds_gate(
     fold_ll_deltas: list[float],  # DS - ESS per fold
     ece_deltas: dict[str, float],  # per label, DS - ESS (positive == worse)
     *,
-    min_n_cal: int = 5000,  # §B.7
-    min_cell_count: int = 20,  # §B.7
-    min_ll_delta_per_fold: float = 2.0,  # §B.7
+    min_n_cal: int = 5000,
+    min_cell_count: int = 20,
+    min_ll_delta_per_fold: float = 2.0,
 ) -> DsEssGateEvaluation:
     """Decide whether to promote DS over ESS-scaling.
 

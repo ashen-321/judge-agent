@@ -1,4 +1,4 @@
-"""Runtime canary + drift monitoring (design §A.7 / deploy §OPERATIONS).
+"""Runtime canary + drift monitoring (see docs/DEPLOYMENT.md).
 
 Canary loop + drift detection. Triggers that each fire a recalibration
 scheduling event:
@@ -9,8 +9,7 @@ scheduling event:
     4. Canary agreement-invariant failure rate > 5%.
     5. N_eff on active channels < 2 in > 2% of recent traffic.
     6. Shadow ACI empirical coverage drift > 2pp for 7 consecutive days
-       (=> switch production to ACI quantile + trigger recalibration,
-       per deploy §CORE BEHAVIORS 4).
+       (=> switch production to ACI quantile + trigger recalibration).
 
 This module is pure policy: :func:`check_triggers` consumes observable
 metrics and returns a :class:`TriggerReport`. The scheduling side-effect
@@ -40,7 +39,7 @@ class TriggerReason(str, Enum):
 
 @dataclass
 class MonitorConfig:
-    """Thresholds from design §A.7; overridable per tenant."""
+    """Recalibration-trigger thresholds; overridable per tenant."""
 
     embedding_drift_threshold: float = 0.10  # 10% of items > Mahalanobis OOD threshold
     stale_fit_days: int = 90
@@ -87,7 +86,7 @@ def check_triggers(
     inputs: MonitorInputs,
     config: MonitorConfig = MonitorConfig(),
 ) -> TriggerReport:
-    """Apply every §A.7 rule and aggregate."""
+    """Apply every trigger rule and aggregate."""
     triggers: list[TriggerReason] = []
     details: dict[str, float] = {}
 
@@ -155,7 +154,7 @@ def check_triggers(
     )
 
 
-# --- Mahalanobis helper (§A.7 rule 1) -------------------------------------
+# --- Mahalanobis helper (trigger rule 1) ---------------------------------
 
 
 def mahalanobis_ood_fraction(
